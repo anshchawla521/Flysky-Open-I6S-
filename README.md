@@ -4,18 +4,15 @@ OpenI6S is an OpenTX-based firmware for the **FlySky FS-i6S** touch-screen
 transmitter. It adds ELRS/CRSF support, glowing power-button LEDs, USB joystick
 and USB backup.
 
-**This fork is adapted for a board revision V3.0 carrying a genuine
-STMicroelectronics STM32F072 — not the APM32F072 of the upstream project.**
+This fork runs it on a **board revision V3.0 with a genuine STMicroelectronics
+STM32F072**, rather than the APM32F072 of the upstream project, and adds SWD
+tooling for backing up and restoring the original FlySky firmware.
 
 Not affiliated with FlySky. Flash at your own risk.
 
 ---
 
-## ⚠️ Read this first: there are two different i6S boards
-
-The upstream OpenI6S project was developed on a **V3.2** board with a **Geehy
-APM32F072** clone. This fork targets a **V3.0** board with the **original ST
-chip**, and the two are *not* wired the same.
+## The two i6S boards
 
 | | Upstream OpenI6S | **This fork** |
 |---|---|---|
@@ -26,57 +23,71 @@ chip**, and the two are *not* wired the same.
 
 > Photos of both boards will be added to [`docs/photos/`](docs/photos/).
 
-**Check your board label before flashing anything from here.** If it reads
-FS_I6S_V3.2, use [upstream](https://github.com/Rakish123/Flysky-Open-I6S-)
-instead — or set `TP_I2C_IS_I2C2` to `0` in
-[`radio/src/targets/flysky/touch_driver.cpp`](radio/src/targets/flysky/touch_driver.cpp)
-and rebuild.
+**The good news, established by measurement: the two boards are wired the
+same.** The display, the RF module, the ADC channels, the power latch and — the
+one that was in doubt — the touch panel all sit on the same pins. The APM32 is
+pin- and register-compatible with the STM32, so upstream's firmware is
+fundamentally correct on this board.
 
-### What actually had to change
+A complete, measured pin map is in **[`PINMAP.md`](PINMAP.md)**, with the
+supporting register dumps in [`HARDWARE.md`](HARDWARE.md) and the raw logs in
+[`evidence/`](evidence/).
 
-The APM32 is pin- and register-compatible with the STM32, so the *chip* was
-never the problem. The **board wiring** is. Verified by halting this radio's own
-stock FlySky firmware over SWD and reading its live peripheral registers:
+### What this fork actually changes
 
-| | Upstream (V3.2) | **This board (V3.0), measured** |
+1. **ELRS moved off the SWD pins.** Upstream defaults to `CRSF_PIN_SWD=ON`,
+   putting CRSF on PA14 (SWCLK) and PA15. But **PA15 is the touch panel's reset
+   line**, and PA14 is the only debug route back if a flash goes wrong. This
+   fork builds with `CRSF_PIN_SWD=OFF`, which puts telemetry on **USART1
+   (PA9/PA10)** — a full hardware UART with DMA in both directions. Upstream's
+   own header calls the PA14 route a "test variant".
+2. **The linker script path is quoted** in `radio/src/CMakeLists.txt`. It was
+   emitted as `-T${...}` unquoted, so any build whose project directory contains
+   a space failed with *"cannot open linker script file"*, truncated at the
+   space.
+3. **SWD tooling** for identification, verified backup, restore and live
+   hardware probing — see below.
+
+That is all. No pin reassignment was needed.
+
+---
+
+## A wrong turn worth recording
+
+If you read the register dump in [`HARDWARE.md`](HARDWARE.md), it looks at first
+glance like the touch panel must be on a different bus on V3.0. The stock
+firmware shows:
+
+- `RCC_APB1ENR = 0x00C00102` — **I2C2 clocked, I2C1 not clocked**
+- every I2C1 register reading `0x00000000`
+- **PB8/PB9 as plain GPIO outputs, both idle high** — not I2C alternate function
+- I2C2 live on PB10/PB11 (AF1, open-drain) with a real bus timing
+
+Upstream drives the panel with the **I2C1 peripheral on PB8/PB9**, so this reads
+as a contradiction, and the obvious conclusion is that V3.0 moved the panel to
+I2C2. **That conclusion is wrong**, and this fork briefly shipped it.
+
+A bus scan settled it, with the board's EEPROM as a positive control
+(`tools/07-i2c-scan.ps1`, `tools/08-touch-locate.ps1`):
+
+| Bus | Method | Addresses that answered |
 |---|---|---|
-| Touch panel bus | I2C**1** | **I2C2** |
-| SCL / SDA | PB8 / PB9 | **PB10 / PB11** |
-| I2C1 | in use | **unused — every register reads `0x00000000`** |
-| PB8 / PB9 | I2C1 alternate function | **plain GPIO outputs, driven high** |
+| I2C2 (PB10/PB11) | peripheral, full `0x08`–`0x77` sweep | **`0x50` only** — the 24Cxx EEPROM |
+| I2C2, after pulsing the PA15 reset | same | **`0x50` only** |
+| **PB8/PB9** | **bit-banged software master** | **`0x38` — the FT6236** |
 
-Flashing the upstream build on a V3.0 board therefore leaves the **touchscreen
-completely dead**, with no error and no crash. Since the i6S has no menu keys
-and this firmware navigates entirely by touch gestures, that bricks the user
-interface rather than merely degrading it. (Upstream's troubleshooting table
-blames a "wrong build" for dead touch — on a V3.0 board the real cause is this
-bus difference.)
+The stock firmware **bit-bangs** the touch panel on PB8/PB9 instead of using the
+I2C1 peripheral. That is why the peripheral reads as untouched, and why those two
+pins are GPIO outputs sitting idle high.
 
-A second, subtler difference: on the STM32F0, **I2C1 can be clocked from the
-8 MHz HSI, but I2C2 is always clocked from PCLK.** This firmware runs
-SYSCLK = PCLK = 48 MHz, so upstream's bus timing — computed for 8 MHz — would
-have been six times too slow even after moving the pins. This fork uses the
-timing the stock firmware itself programs (`0x10950C27`, ~400 kHz at 48 MHz),
-which is known-good on this board and on a bus it shares with the onboard I2C
-EEPROM at address `0x50`.
+**An unused peripheral tells you nothing about what is wired to its pins.** The
+panel is on PB8/PB9 exactly as upstream assumed; driving it with the real I2C1
+peripheral (AF1 on those pins) is perfectly valid, and is what both upstream and
+this fork do.
 
-**Touch and the EEPROM share one bus on this board.** The port's `hal.h` already
-placed the 24Cxx EEPROM on I2C2 at `PB10`/`PB11`, address `0xA0` (`0x50 << 1`) —
-independently confirming the measurement, and showing the touch driver was the
-only thing pointed at the wrong bus. Because the two now share a peripheral
-(they did not on V3.2), `i2c_driver.cpp` is the single owner of the pins, timing
-and error recovery, and the touch driver defers to it. Without that, a touch
-poll every 10 ms could reset the peripheral underneath a model or settings
-write.
-
-**ELRS has also been moved off the SWD pins.** Upstream puts CRSF on PA14
-(SWCLK) and PA15 — but PA15 is the touch panel's reset line, and PA14 is the
-only debug route back if a flash goes wrong. This fork builds with
-`CRSF_PIN_SWD=OFF`, putting telemetry on **USART1 (PA9/PA10)** instead.
-
-A complete, measured pin map for this board is in **[`PINMAP.md`](PINMAP.md)**,
-with supporting register evidence in [`HARDWARE.md`](HARDWARE.md) and the raw
-probe log in [`evidence/`](evidence/).
+I2C2 belongs to the EEPROM alone, which the scan confirms and which `hal.h`
+already said: `I2C = I2C2`, `PB10`/`PB11`, `I2C_ADDRESS_EEPROM = 0xA0`
+(`0x50 << 1`).
 
 ---
 
@@ -86,17 +97,21 @@ probe log in [`evidence/`](evidence/).
 |---|---|
 | Stock firmware backup | **Done** — two independent dumps, matching SHA-256 |
 | Restore to stock | **Done and verified** — radio boots normally afterwards |
-| V3.0 pin map | **Measured** from the running stock firmware |
-| Touch on I2C2 | **Ported**, builds clean — **not yet tested on hardware** |
+| V3.0 pin map | **Measured**, and touch confirmed by bus scan |
+| Touch controller at 0x38 on PB8/PB9 | **Confirmed on hardware** |
 | ELRS off the SWD pins | **Done** |
-| LCD / key / ADC pin map | Matches upstream (verified against measurements) |
+| This firmware running on the radio | **Not yet flashed or tested** |
 
 Build size — **RAM, not flash, is the binding constraint**:
 
 | | Used | Free |
 |---|---|---|
-| Flash | 122,492 / 131,072 (93%) | 8,580 B |
+| Flash | 122,488 / 131,072 (93%) | 8,584 B |
 | RAM | 15,364 / 16,384 (93%) | **1,020 B** |
+
+If you need RAM, the best single lever is `MAX_TELEMETRY_SENSORS` in
+`dataconstants.h`: 32 sensors at 40 bytes each. Cutting it to 12 frees roughly
+800 bytes — more than removing the entire internal RF stack would.
 
 ---
 
@@ -104,23 +119,28 @@ Build size — **RAM, not flash, is the binding constraint**:
 
 - Boot, touch UI, EEPROM model storage, sticks and switches, internal FlySky
   module binding
-- ELRS/CRSF on USART1 (PA9/PA10)
-- Power-button LEDs glow (PD10/PD11); Hardware menu option "Thr centr" for a
+- ELRS/CRSF on USART1 (PA9/PA10), with the internal AFHDS2A module and the
+  external CRSF module selectable **per model** in Model Setup
+- Power-button LEDs glow (PD10/PD11); Hardware menu "Thr centr" for a
   spring-centred left stick (off by default)
 - USB joystick and USB mass-storage backup
 - Update from the touch menu (Bootloader item) over DFU
 - Flight modes (5 modes, per-mode trims, switch selectable)
-- "Save settings" in the main-screen pop-up
-- INAV Lite telemetry screen for INAV flight controllers over CRSF/ELRS
-- Not included: Lua, GVARS, AFHDS 1 (the internal module speaks AFHDS 2A only)
+- INAV Lite telemetry screen over CRSF/ELRS
+- Not included: Lua, GVARS, AFHDS 1
 
 ---
 
 ## Before you start
 
-1. **Check the board label reads FS_I6S_V3.0.** See the warning above.
-2. **Back up the stock firmware first.** `tools/` does this over SWD and refuses
-   to accept a dump unless two independent reads hash identically.
+1. **Check the board label.** This fork is built and documented for
+   **FS_I6S_V3.0**; upstream targets V3.2. The pin map is the same either way,
+   so both builds should run on both boards — but only V3.0 has been measured
+   here.
+2. **Back up the stock firmware first.** `tools/02-backup.ps1` takes two
+   independent dumps in separate debug sessions and refuses to accept the result
+   unless both hash identically, so a half-read dump cannot quietly become your
+   only way back.
 3. **Dump your own.** FlySky's stock firmware is proprietary and is *not*
    committed here. [`backup/sha256.txt`](backup/) records the hashes measured
    from a V3.0 board, so you can confirm your own dump matches — but the image
@@ -135,7 +155,7 @@ This V3.0 board shipped with **RDP off**, so its stock firmware was readable:
     RDP byte   = 0xAA         (level 0)
 
 Newer units ship read-protected. Clearing RDP **mass-erases the flash**, so on
-those the stock firmware is lost the moment you unlock the chip — there is no
+those the stock firmware is gone the moment you unlock the chip — there is no
 way to back it up first.
 
 ---
@@ -154,11 +174,10 @@ to the chip.
 
 **Check the reported target voltage before trusting a session** — it should read
 ~3.3 V. On this board a failing pin-1 joint read 2.3–2.7 V while *intermittently
-working*, which produced far more confusing failures than a clean break would
-have.
+working*, which caused far more confusing failures than a clean break would have.
 
-Run from `tools/`. Scripts 01–03 and 05–06 are read-only; **04 is the only one
-that writes to flash.**
+Run from `tools/`. Everything except `04-restore.ps1` leaves flash untouched;
+**04 is the only script that writes to flash.**
 
 ```powershell
 .\01-identify.ps1        # chip ID, flash size, readout protection, read test
@@ -166,12 +185,27 @@ that writes to flash.**
 python -I .\03-check-dump.py ..\backup\fsi6s-v3.0-stock-flash.bin
 .\05-probe-hardware.ps1  # read live peripheral config from stock firmware
 python -I .\06-decode-probe.py ..\evidence\probe-v30-stock-peripherals.log
+.\07-i2c-scan.ps1        # scan I2C2 for devices (EEPROM as positive control)
+.\08-touch-locate.ps1    # locate the touch controller, incl. bit-banged buses
 .\04-restore.ps1         # WRITES: restore the stock dump, then verify
 ```
+
+Scripts 07 and 08 drive peripheral and GPIO registers. That state is not
+persistent, but it does interrupt the running firmware — **power-cycle the radio
+after running them.**
 
 Because this board has a genuine ST chip, plain OpenOCD works and
 STM32CubeProgrammer is not required. (Upstream recommends CubeProgrammer because
 the ST-LINK Utility's mass erase fails on the APM32.)
+
+### Two debugging traps on this chip
+
+- **The watchdog keeps counting while the core is halted.** Anything slower than
+  a second or so gets cut short by a reset, which silently invalidates whatever
+  you were measuring. Freeze it with `DBGMCU_APB1_FZ` bits 11 and 12.
+- **DBGMCU has its own clock gate, and the stock firmware leaves it off**
+  (`RCC_APB2ENR` bit 22). Until you enable that, every write to a DBGMCU
+  register is silently discarded — including the watchdog freeze above.
 
 ### If the radio freezes
 
@@ -188,10 +222,6 @@ abnormally.
 This repository holds **only the changed files**; they are applied over upstream
 OpenI6X commit `80bed13`. `tools/build-i6s.sh` reproduces the whole thing, and
 `.github/workflows/build-i6s.yml` does the same in CI.
-
-Note for Windows: OpenI6X emits its linker flag as `-T${...}` unquoted, so a
-project path containing a space fails with *"cannot open linker script file"*.
-The build script patches this.
 
 ---
 
@@ -230,11 +260,12 @@ adjust. Enable under Radio Setup > "Touch trims".
 
 | Symptom | Cause and fix |
 | --- | --- |
-| **Touch dead after flashing** | On a V3.0 board, an upstream (V3.2) build drives I2C1; this board's panel is on I2C2. Use this fork |
+| Touch dead after flashing | Confirm the panel answers at `0x38` with `tools/08-touch-locate.ps1` before suspecting the build |
 | Black screen with jumper fitted | The DFU loader is running; remove the jumper |
 | "Flash complete" but old firmware | Erase was refused (read protection) |
 | Radio stuck on a screen, won't power off | Core left halted by a debugger; disconnect the battery |
 | ST-Link reads 2.3–2.7 V | Failing VAPP solder joint — reflow it before writing anything |
+| Chip resets during a long debug session | The watchdog; freeze it via `DBGMCU_APB1_FZ` after enabling the DBGMCU clock |
 | ST-Link cannot connect | Try connect-under-reset; check GND; try a slower SWD speed |
 
 ---
@@ -244,8 +275,8 @@ adjust. Enable under Radio Setup > "Touch trims".
 Based on OpenTX and [OpenI6X](https://github.com/OpenI6X/opentx), released under
 **GPLv2**.
 
-The i6S port, including the FT6236 touch driver and the gesture-to-key mapping
-that makes this radio usable without menu keys, is the work of
+The i6S port itself — including the FT6236 touch driver and the gesture-to-key
+mapping that makes this radio usable without menu keys — is the work of
 [Rakish123/Flysky-Open-I6S-](https://github.com/Rakish123/Flysky-Open-I6S-).
-This fork only adapts it to the V3.0 / genuine-STM32 board and adds the SWD
-backup, restore and hardware-probing tooling.
+This fork adds the SWD backup, restore and probing tooling, a measured pin map,
+and the two build fixes listed above.

@@ -63,14 +63,21 @@ pins, which the USB peripheral drives directly without GPIO setup.
 | PB5 | OUT | | pu | 0 | 0 | LCD **RW** (read/write) | ✓ |
 | PB6 | OUT | | pu | 1 | 1 | Power-button LEDs | ? |
 | PB7 | OUT | | pu | 0 | 0 | unidentified output, currently low | ✗ |
-| PB8 | OUT | | pu | 1 | 1 | **plain output — NOT I2C1 on this board** | ✅ |
-| PB9 | OUT | | pu | 1 | 1 | **plain output — NOT I2C1 on this board** | ✅ |
-| PB10 | **AF 1** | I2C2_SCL | | 1 | 0 | **I2C2 clock** — touch panel + EEPROM | ✅ |
-| PB11 | **AF 1** | I2C2_SDA | | 1 | 0 | **I2C2 data** — touch panel + EEPROM | ✅ |
+| PB8 | OUT | | pu | 1 | 1 | **Touch panel SCL** — bit-banged by stock fw, idle high | ✅ |
+| PB9 | OUT | | pu | 1 | 1 | **Touch panel SDA** — bit-banged by stock fw, idle high | ✅ |
+| PB10 | **AF 1** | I2C2_SCL | | 1 | 0 | **I2C2 clock** — EEPROM only | ✅ |
+| PB11 | **AF 1** | I2C2_SDA | | 1 | 0 | **I2C2 data** — EEPROM only | ✅ |
 | PB15 | OUT | | pu | 1 | 1 | **Soft power latch** — holds the radio on | ✓ |
 
-Both I2C pins are **open-drain**, as the bus requires. PB14 is *not* configured,
+Both I2C2 pins are **open-drain**, as the bus requires. PB14 is *not* configured,
 although the reference port claims it as part of the power latch.
+
+**PB8/PB9 are a bus too, just a software one.** They are the touch panel's SCL
+and SDA, bit-banged by the stock firmware rather than driven by the I2C1
+peripheral — which is why that peripheral reads as unused and these read as
+plain outputs. A bit-banged scan on these two pins got exactly one ACK, at
+`0x38`, the FT6236 address. Upstream drives the same two pins with the real I2C1
+peripheral (AF1), which is equally valid.
 
 ## Port C
 
@@ -158,28 +165,35 @@ be in use.
 | `I2C2_CR2` | `0x02F404A0` | last transfer: **244-byte read from address 0x50**, AUTOEND |
 
 Address **0x50** is the standard 24Cxx **EEPROM** address, so the board carries
-an external I2C EEPROM holding models and settings.
+an external I2C EEPROM holding models and settings. A full `0x08`–`0x77` sweep of
+this bus found **0x50 and nothing else**, before and after pulsing the PA15 touch
+reset — so the EEPROM has I2C2 to itself.
 
-**The port's own `hal.h` independently confirms this**, and it was already
-correct: it defines `I2C = I2C2`, `GPIOB` `PB10`/`PB11`, `GPIO_AF_1` and
-`I2C_ADDRESS_EEPROM = 0xA0` (= `0x50 << 1`). So the EEPROM driver always
-targeted I2C2 on exactly these pins — it was only the *touch* driver that was
-pointed at I2C1. Two independent sources, the measurement and the port's own
-header, agree on this bus.
+**The port's own `hal.h` independently confirms this**: it defines
+`I2C = I2C2`, `GPIOB` `PB10`/`PB11`, `GPIO_AF_1` and
+`I2C_ADDRESS_EEPROM = 0xA0` (= `0x50 << 1`). The measurement and the port's own
+header agree, and the scan agrees with both.
 
-`CR2` records only the most recent transaction, so the touch controller
-(expected at `0x38`) does not appear there, but on this board it shares this
-same bus. **That sharing is new to V3.0**: on V3.2 touch sat on I2C1, a separate
-peripheral, so the two drivers never interacted. Here `i2c_driver.cpp` owns the
-peripheral — pins, timing and error recovery — and `touch_driver.cpp` defers to
-it via `i2cInit()` rather than programming its own timing or toggling `PE`,
-either of which could abort a model or settings write mid-transfer.
+`CR2` records only the most recent transaction, but that is not why the touch
+controller is missing from this bus — it is simply not on it.
 
-### I2C1 — not present on this board
+### I2C1 — unused as a peripheral, but its pins carry the touch panel
 
-Every I2C1 register reads `0x00000000` and its clock is off. **The reference
-port drives the touch panel on I2C1/PB8/PB9, which does not exist here.** This
-is the single most important difference between the two board revisions.
+Every I2C1 register reads `0x00000000` and its clock is off. That is *not*
+because the touch panel is elsewhere: the stock firmware simply **bit-bangs** the
+panel on PB8/PB9 in software instead of using the peripheral those pins belong
+to. Confirmed by scanning both ways, with the EEPROM at 0x50 as a positive
+control:
+
+| Bus | Method | Answered |
+|---|---|---|
+| I2C2 (PB10/PB11) | peripheral sweep `0x08`–`0x77` | `0x50` only |
+| I2C2, after a PA15 reset pulse | same | `0x50` only |
+| **PB8/PB9** | **bit-banged software master** | **`0x38`** |
+
+So upstream's choice of the I2C1 peripheral on PB8/PB9 is correct for this board.
+**An unused peripheral says nothing about what is wired to its pins** — that
+inference was made here first, and it was wrong.
 
 ---
 
@@ -187,7 +201,7 @@ is the single most important difference between the two board revisions.
 
 | Pin | Reference port's claim | Status here |
 |---|---|---|
-| PB8 / PB9 | touch I2C1 SCL / SDA | plain GPIO outputs — **wrong bus** |
+| PB8 / PB9 | touch I2C1 SCL / SDA | GPIO outputs — same pins, but stock bit-bangs them; upstream is **correct** |
 | PC12 | touch interrupt | never configured |
 | PB14 | power latch (with PB15) | never configured |
 | PC9 | backlight PWM | never configured (needs a wire mod) |
@@ -207,8 +221,8 @@ are inherited from the i6X and partly disabled for the i6S.
    port ignores. The i6S has switches and trims the i6X lacks, so these are
    likely those controls. Worth mapping: it may be why some i6S controls do
    nothing under this firmware.
-3. **Touch controller address** — assumed `0x38` (FT6236 default). Not yet
-   confirmed on this board; an I2C2 bus scan would settle it.
+3. ~~Touch controller address~~ — **answered**: it responds at `0x38` on
+   PB8/PB9, confirmed by a bit-banged bus scan.
 4. **PB6** — the port's `I6S_LED_TEST` option drives PB6 as a "power button
    LEDs test", but its README attributes the glowing LEDs to PD10/PD11. PB6 may
    be a third LED or something else entirely. Untested.

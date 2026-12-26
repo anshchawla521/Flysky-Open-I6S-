@@ -5,14 +5,16 @@ Read on 2026-12-27 out of the **running stock firmware** with
 is still in the registers) and decoded with `06-decode-probe.py`. This is
 measured from our hardware, not inferred from someone else's port.
 
-## The headline: the reference port's touch bus is wrong for us
+## The headline: the boards are wired the same (but see the correction below)
+
+What the registers show on V3.0, and what it does **not** mean:
 
 | | Reference port (V3.2) | **Our V3.0, measured** |
 |---|---|---|
-| Touch bus | I2C**1** | **I2C2** |
-| SCL / SDA | PB8 / PB9 | **PB10 / PB11** (AF1, open-drain) |
-| I2C1 state | in use | **completely unused — all registers `0x00000000`** |
-| PB8 / PB9 state | I2C1 AF1 | **plain GPIO outputs, pushed high** |
+| Touch panel pins | PB8 / PB9 | **PB8 / PB9 — the same** |
+| How they are driven | I2C1 peripheral (AF1) | **bit-banged in software** |
+| I2C1 peripheral state | in use | **completely unused — all registers `0x00000000`** |
+| I2C2 (PB10/PB11, AF1, OD) | — | **in use, by the EEPROM alone** |
 
 Evidence, all mutually consistent:
 
@@ -24,8 +26,13 @@ Evidence, all mutually consistent:
   `I2C2_TIMINGR = 0x10950C27` (a real, computed bus timing).
 - Every I2C1 register reads zero.
 
-**If we flashed the reference port as-is, touch would be dead**, with no error
-message — exactly the silent failure flagged before. Found without flashing.
+**CORRECTION.** The registers above are accurate, but the conclusion first drawn
+from them — that the panel had moved to I2C2 — was wrong. A later bus scan
+(`tools/07-i2c-scan.ps1`, `tools/08-touch-locate.ps1`) found only the EEPROM at
+`0x50` on I2C2, and got an ACK at `0x38` from a **bit-banged** master on
+PB8/PB9. The stock firmware drives the panel in software on those pins, which is
+why the I2C1 peripheral reads as untouched. Upstream's I2C1-on-PB8/PB9 is right
+for this board. See PINMAP.md and the README for the full evidence.
 
 ## There is already an I2C EEPROM on the board
 
@@ -40,9 +47,9 @@ So the i6S already carries an external I2C EEPROM. **This matters for the
 flash-headroom problem**: moving model and setting storage off-chip does not
 need new hardware, only driver work. It does not help the RAM ceiling.
 
-The touch controller is most likely on this *same* I2C2 bus at 0x38, sharing
-it with the EEPROM — `CR2` only records the most recent transaction, so it
-shows the EEPROM, not the full device list. That still needs confirming.
+The EEPROM has this bus to itself: a full `0x08`–`0x77` sweep answered at `0x50`
+and nowhere else. The touch controller is **not** on I2C2 — it answers at `0x38`
+on PB8/PB9, to a bit-banged master.
 
 ## Other measured facts
 

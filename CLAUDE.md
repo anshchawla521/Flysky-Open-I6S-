@@ -104,11 +104,20 @@ compare the differing offsets rather than concluding the source changed:
   behaviour with a `#define` carrying the measured evidence in a comment (see
   `TP_I2C_IS_I2C2` in `touch_driver.cpp`) rather than silently hard-coding this
   board. The upstream project serves V3.2 users.
-- **Measure before believing the reference port.** It was written for different
-  silicon on a different board revision. `tools/05-probe-hardware.ps1` reads the
-  real configuration out of the running stock firmware; prefer its output to any
-  pin assignment inherited from the V3.2 port. Record what you measure in
+- **Measure before believing the reference port** — and then check what the
+  measurement actually proves. `tools/05-probe-hardware.ps1` reads the real
+  configuration out of the running stock firmware. Record what you measure in
   `HARDWARE.md` with the register values that justify it.
+- **An unused peripheral says nothing about what is wired to its pins.** This
+  cost real time here: I2C1 reads as completely unused on this board, and
+  PB8/PB9 read as plain GPIO outputs, which looked like proof that the touch
+  panel had moved to I2C2. It had not — the stock firmware simply bit-bangs the
+  panel on PB8/PB9 in software. Before concluding that a peripheral's pins are
+  free, probe the pins themselves: `tools/08-touch-locate.ps1` does exactly
+  that, and settled it in one run.
+- **Use a positive control in any bus scan.** The EEPROM at 0x50 is a known-good
+  device on I2C2. Without it, a silent reset mid-scan is indistinguishable from
+  "no devices present" — which happened twice before the watchdog was frozen.
 - PowerShell: avoid single-letter helper function names. A built-in alias (`r`
   = `Invoke-History`, and others) silently wins over a same-named function.
 

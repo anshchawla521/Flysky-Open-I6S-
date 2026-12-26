@@ -1,10 +1,9 @@
 /*
  * FS-i6S touch panel (FT6236).
  *
- * BUS DIFFERS BY BOARD REVISION -- see the TP_I2C_IS_I2C2 block below.
- *   V3.2 / APM32 (reference port's board): I2C1, SCL=PB8,  SDA=PB9
- *   V3.0 / genuine STM32 (this board):     I2C2, SCL=PB10, SDA=PB11
- * RST=PA15 and INT=PC12 are unchanged.
+ * Bus: I2C1, SCL=PB8, SDA=PB9, RST=PA15, INT=PC12 -- confirmed by bus scan on
+ * a V3.0 board, and the same on V3.2. See the TP_I2C_IS_I2C2 block below for
+ * the evidence, and for why an earlier reading of the register dump was wrong.
  *
  * The i6S has no key matrix, so menu navigation is derived from touch gestures:
  *   tap top strip    -> KEY_UP        swipe up    -> KEY_UP
@@ -21,27 +20,36 @@
 #if defined(PCBI6S)
 
 /* ---------------------------------------------------------------------------
- * Which I2C bus the touch panel sits on, by board revision.
+ * Which I2C bus the touch panel sits on.
  *
- * Set to 1 for FS_I6S_V3.0 (genuine STM32F072), 0 for FS_I6S_V3.2 (APM32).
+ * ANSWER, for both V3.0 and V3.2: I2C1 on PB8/PB9. Set this to 0.
+ * The I2C2 variant is kept only because getting here took a wrong turn that is
+ * worth recording, so nobody repeats it.
  *
- * Measured, not guessed: the V3.0 board's stock firmware was halted over SWD
- * WITHOUT a reset, so its live peripheral registers could be read. They showed
+ * Reading the V3.0 stock firmware's live registers (halted, no reset) showed:
  *   RCC_APB1ENR = 0x00C00102  -> I2C2 clocked, I2C1 NOT clocked
- *   GPIOB_AFRH  = 0x00001100  -> PB10/PB11 on AF1 (= I2C2_SCL/SDA), open-drain
- *   I2C2_TIMINGR= 0x10950C27  -> a real bus timing
- *   every I2C1 register        -> 0x00000000, i.e. the bus is unused
- * PB8/PB9 on V3.0 are plain GPIO outputs driven high, not an I2C bus at all.
+ *   every I2C1 register        -> 0x00000000
+ *   PB8/PB9                    -> plain GPIO outputs, both idle HIGH
+ *   I2C2 + PB10/PB11 (AF1, OD) -> a live bus with TIMINGR = 0x10950C27
+ * which looks like proof that the panel must be on I2C2. It is not.
  *
- * CLOCK SOURCE DIFFERS TOO, which is easy to miss: on STM32F0, I2C1 can be
- * switched to the 8 MHz HSI (RCC_CFGR3_I2C1SW), but I2C2 has no such mux and
- * is always clocked from PCLK. This firmware runs SYSCLK = PCLK = 48 MHz
- * (PLL from the 8 MHz HSE), so a TIMINGR computed for 8 MHz would clock the
- * bus 6x too slowly. The V3.0 value below is the one the stock firmware itself
- * programs on this bus (~400 kHz at 48 MHz) -- known-good on this hardware,
- * and on a bus it shares with the board's I2C EEPROM at address 0x50.
+ * A bus scan settled it (tools/07-i2c-scan.ps1, tools/08-touch-locate.ps1),
+ * with the board's EEPROM as a positive control:
+ *   I2C2, full 0x08-0x77 sweep, before and after pulsing the PA15 reset:
+ *     only 0x50 answers -- the 24Cxx EEPROM, nothing else, no touch panel.
+ *   PB8/PB9 driven as a SOFTWARE I2C master, same sweep:
+ *     exactly one ACK, at 0x38 -- the FT6236.
+ *
+ * So the stock firmware BIT-BANGS the panel on PB8/PB9 rather than using the
+ * I2C1 peripheral, which is why that peripheral reads as untouched. An unused
+ * peripheral says nothing about what is wired to its pins. The panel is on
+ * PB8/PB9 on this board exactly as upstream assumed; driving it with the real
+ * I2C1 peripheral (AF1 on those pins) is valid and is what we do here.
+ *
+ * I2C2 belongs to the EEPROM alone (hal.h: I2C = I2C2, PB10/PB11,
+ * I2C_ADDRESS_EEPROM = 0xA0 = 0x50 << 1), which the scan confirms.
  * ------------------------------------------------------------------------- */
-#define TP_I2C_IS_I2C2    1
+#define TP_I2C_IS_I2C2    0
 
 #if TP_I2C_IS_I2C2
   #define TP_I2C          I2C2
@@ -64,20 +72,18 @@
 #endif
 
 /*
- * ---- The V3.0 touch panel SHARES its bus with the board's EEPROM ----
+ * ---- Only relevant if the I2C2 variant above is ever selected ----
  *
- * hal.h already puts the 24Cxx EEPROM on exactly this peripheral and these
- * pins (I2C = I2C2, GPIOB PB10/PB11, AF1, I2C_ADDRESS_EEPROM = 0xA0 = 0x50<<1),
- * which independently corroborates the probe: the stock firmware's last I2C2
- * transfer was a read from address 0x50.
+ * I2C2 is the EEPROM's bus (hal.h: I2C = I2C2, GPIOB PB10/PB11, AF1,
+ * I2C_ADDRESS_EEPROM = 0xA0 = 0x50 << 1). With TP_I2C_IS_I2C2 = 0 the touch
+ * panel is on I2C1, a separate peripheral, and the two never interact.
  *
- * On the V3.2 board touch sat on I2C1, a different peripheral, so the two
- * drivers never met. Here they are the same peripheral, and i2c_driver.cpp owns
- * it: it configures the pins, programs the timing, and re-initialises the bus
- * when a transfer fails. This driver must therefore NOT program its own timing
- * on top, nor toggle PE behind the EEPROM's back -- doing either mid-transfer
- * can abort a model or settings write. i2cInit() is idempotent, so deferring to
- * it is both safe and correct regardless of which driver starts first.
+ * Were touch ever moved onto I2C2, the two drivers would share one peripheral,
+ * and i2c_driver.cpp owns it: it configures the pins, programs the timing and
+ * re-initialises the bus on error. Touch would then have to avoid programming
+ * its own timing on top, and avoid toggling PE behind the EEPROM's back, since
+ * either mid-transfer can abort a model or settings write. Hence the deferral
+ * to idempotent i2cInit() below.
  */
 #if TP_I2C_IS_I2C2
   #define TP_BUS_SHARED_WITH_EEPROM  1
