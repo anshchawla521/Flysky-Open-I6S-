@@ -1,0 +1,127 @@
+# CLAUDE.md — working notes for this repo
+
+Guidance for Claude Code sessions in this repository. Read this before touching
+the radio or the build.
+
+## What this project is
+
+A port of **OpenI6X** (an OpenTX 2.3 fork trimmed for STM32F0) to the **FlySky
+FS-i6S**, specifically to a **board revision V3.0 with a genuine STMicro
+STM32F072VB**. It starts from a community i6S port written for a **V3.2 board
+with a Geehy APM32F072**, and corrects it where the two boards differ.
+
+EdgeTX itself is **not a target and cannot be one** — see "Hard limits".
+
+## Hard limits (do not try to design around these)
+
+- **STM32F072VB: 128 KiB flash, 16 KiB SRAM, Cortex-M0.** The build currently
+  sits at ~93% of both. RAM, not flash, is the binding constraint.
+- **EdgeTX needs STM32F2/F4 with ≥512 KiB flash**, and colour radios need an
+  F429/F439 with ≥8 MiB SDRAM. This chip is 4× short on flash and 8× on RAM,
+  with the wrong core (no FPU, no bit-banding). EdgeTX also has **no i6S board
+  support at all**, so even a successful MCU swap would leave the whole port to
+  write.
+- **No external memory can relieve either ceiling.** The STM32F0 has no FSMC/FMC
+  and no QUADSPI/OCTOSPI, so nothing can be memory-mapped and there is no
+  execute-in-place. External storage can hold *data* only.
+- **No larger USB-capable STM32F0 exists.** The F04x/F070x6/F072/F078 are all
+  capped at 128 KiB; the roomier F091 has no USB peripheral.
+
+If more headroom is genuinely needed, the answer is different firmware, not
+different hardware — see "Alternatives" below.
+
+## Safety rules when working with the radio over SWD
+
+1. **Never leave the core halted.** OpenOCD's `shutdown` does *not* resume the
+   target. A halted i6S looks frozen and cannot be switched off with its own
+   button, because the radio holds its own power in software. Every script here
+   ends with `reset run` or `resume` before `shutdown`. Keep it that way.
+2. **Use `halt`, not `reset halt`, when reading live configuration.** A reset
+   returns every peripheral register to its default and destroys exactly the
+   information worth reading.
+3. **Check the target voltage** in the log before trusting any session. It
+   should read ~3.3 V. This board has a history of an intermittent pin-1 VAPP
+   joint that read 2.3–2.7 V while *partly* working, which produced confusing
+   failures. A low reading is a wiring fault, not a quirk.
+4. **The stock firmware backup in `backup/` is the only way back.** It is
+   verified by two independent dumps with matching SHA-256, and a full
+   restore has been performed and re-verified. Do not overwrite it.
+
+## Build
+
+This repository is an **overlay**, not a full firmware tree. `radio/` holds only
+the files that differ from upstream OpenI6X; the build copies them over a pinned
+upstream checkout:
+
+    upstream OpenI6X (pinned commit)
+      -> this repository's radio/ overlay
+
+`tools/build-i6s.sh` reproduces that, and `.github/workflows/build-i6s.yml` does
+the same in CI. Pinned upstream commit:
+`80bed13c7d8046fb58a779294bb117bce511b395`.
+
+Key configure flags (the rest default):
+
+    -DPCB=I6X -DI6S=YES -DPCBI6X_ELRS=YES -DPCBI6X_INAV=YES
+    -DCRSF_PIN_SWD=OFF -DDISABLE_COMPANION=YES
+    -DGVARS=NO -DHELI=NO -DLUA=NO -DMULTIMODULE=NO
+
+`CRSF_PIN_SWD` must stay **OFF**: it puts USART2 on PA14/PA15, but PA15 is the
+touch panel's reset line and PA14 is SWCLK, which we need for recovery. With it
+off, telemetry uses USART1 on PA9/PA10 instead.
+
+### Build gotchas on Windows
+
+- **A space in the project path breaks the link step.** OpenI6X builds the
+  linker flag as `-T${...}` unquoted, so a path like `Claude Projects` arrives
+  truncated at the space (`cannot open linker script file .../Claude`). The fix
+  is to quote it in `radio/src/CMakeLists.txt`; `tools/build-i6s.sh` applies it.
+- **CMake caches absolute paths.** Moving the build tree requires reconfiguring
+  from scratch, not just re-running `make`.
+- `cmake_policy(SET CMP0023 OLD)` is rejected by CMake 4.x and is patched out.
+  It only guarded companion/simu, both disabled here.
+- The top-level `project()` wants a host compiler, which may not be installed.
+  Configure with `-DCMAKE_SYSTEM_NAME=Generic` and
+  `-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY` to skip that.
+- The toolchain is often not on the Bash tool's PATH even when it is installed.
+  Check `CMakeCache.txt` for the paths a previous build used.
+
+### The build is not bit-reproducible
+
+The firmware embeds a build timestamp (a `DATE: YYYY-MM-DD HH:MM:SS` string near
+the end of the image). Two builds of identical source therefore differ by a
+handful of bytes inside that string and nowhere else. When comparing images,
+compare the differing offsets rather than concluding the source changed:
+
+    cmp -l a.bin b.bin | wc -l     # a few bytes near the DATE string is expected
+
+## Conventions
+
+- **Do not edit `bld/src/`** — it is a derived tree, staged by the build script
+  and regenerated from scratch each time. Source changes belong in `radio/`,
+  mirroring the upstream directory layout.
+- **Keep board differences switchable.** Where V3.0 and V3.2 diverge, select the
+  behaviour with a `#define` carrying the measured evidence in a comment (see
+  `TP_I2C_IS_I2C2` in `touch_driver.cpp`) rather than silently hard-coding this
+  board. The upstream project serves V3.2 users.
+- **Measure before believing the reference port.** It was written for different
+  silicon on a different board revision. `tools/05-probe-hardware.ps1` reads the
+  real configuration out of the running stock firmware; prefer its output to any
+  pin assignment inherited from the V3.2 port. Record what you measure in
+  `HARDWARE.md` with the register values that justify it.
+- PowerShell: avoid single-letter helper function names. A built-in alias (`r`
+  = `Invoke-History`, and others) silently wins over a same-named function.
+
+## Alternatives worth knowing about
+
+Two maintained projects already target this exact radio and were designed for
+its memory budget rather than against it:
+
+- **ferrox** (`ferrox-rc/ferrox`) — Rust, `no_std`, no heap. Lists the FS-i6S as
+  verified. Its lineage reports roughly 9 KB of RAM margin, against our ~1 KB.
+- **CoreTX** (`wimalopaan/CoreTx`) — C++26, bare metal, aiming to bring the
+  EdgeTX 3.x kernel to small microcontrollers including the i6S. Experimental,
+  and uses its own model format.
+
+Neither replaces this repo's value: the stock backup, the restore path, and the
+measured V3.0 pin map apply whatever firmware ends up on the radio.

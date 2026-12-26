@@ -1,0 +1,16 @@
+# Reproducible via tools/build-i6s.sh -- large and not worth committing
+bld/
+openi6x/
+pinned/
+build/
+*.elf
+*.map
+*.o
+
+# OpenOCD scratch
+*.ocd.cfg
+tools/out/
+
+# FlySky's stock firmware is proprietary -- never commit it to a public repo.
+# Dump your own with tools/02-backup.ps1; backup/sha256.txt records the hashes.
+backup/*.bin

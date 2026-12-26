@@ -1,0 +1,201 @@
+# FS-i6S V3.0 — STM32F072VB pin map
+
+What every configured pin on **this board** (PCB V3.0, 2016/03/16, genuine
+STMicro STM32F072VB, LQFP100) is set up as, and what it drives.
+
+## How this was obtained
+
+The radio's **own stock FlySky firmware** was halted over SWD **without a
+reset**, so its live peripheral registers still held the configuration it had
+set up. Those registers were read out and decoded
+(`tools/05-probe-hardware.ps1` → `tools/06-decode-probe.py`); the raw log is in
+[`evidence/probe-v30-stock-peripherals.log`](evidence/probe-v30-stock-peripherals.log).
+
+The **Mode / AF / Pull / Level columns are measured facts.** The **Function
+column is interpretation**, and each row carries a confidence marker:
+
+| Marker | Meaning |
+|---|---|
+| ✅ | Certain — the measured configuration can only be this |
+| ✓ | Strong — measured config matches the reference port's own declaration |
+| ? | Inferred — plausible, not confirmed |
+| ✗ | Unknown |
+
+> **Caveat that applies to the whole file:** this shows what the firmware
+> *configured*, not what is physically soldered to the other end of the trace.
+> It is evidence from this exact board, but it is not a schematic. A continuity
+> check or the PCB photos can upgrade a `?` to a `✓`.
+
+Legend: `OUT` push-pull output · `AF n` alternate function *n* · `analog` ·
+`od` open-drain · `pu`/`pd` pull-up/down · **In/Out** = the IDR/ODR bit at the
+moment of the capture.
+
+---
+
+## Port A
+
+| Pin | Mode | AF | Pull | In | Out | Function | |
+|---|---|---|---|---|---|---|---|
+| PA0 | analog | | | 0 | 0 | ADC_IN0 — stick, right vertical | ✓ |
+| PA1 | analog | | | 0 | 0 | ADC_IN1 — stick, right horizontal | ✓ |
+| PA2 | analog | | | 0 | 0 | ADC_IN2 — stick, left vertical | ✓ |
+| PA3 | analog | | | 0 | 0 | ADC_IN3 — stick, left horizontal | ✓ |
+| PA4 | analog | | | 0 | 0 | ADC_IN4 — **extra analog input, unused by the port** | ? |
+| PA5 | analog | | | 0 | 0 | ADC_IN5 — **extra analog input, unused by the port** | ? |
+| PA6 | analog | | | 0 | 0 | ADC_IN6 — potentiometer 1 | ✓ |
+| PA7 | analog | | | 0 | 0 | ADC_IN7 — **extra analog input, unused by the port** | ? |
+| PA8 | **AF 2** | TIM1_CH1 | | 0 | 0 | Buzzer (PWM via TIM1 channel 1) | ✓ |
+| PA13 | **AF 0** | SWDIO | pu | 1 | 0 | **SWD data** — debug access | ✅ |
+| PA14 | **AF 0** | SWCLK | pd | 1 | 0 | **SWD clock** — debug access | ✅ |
+| PA15 | OUT | | pu | 1 | 1 | **Touch panel reset** (high = de-asserted) | ✓ |
+
+PA9–PA12 are not configured by the stock firmware. PA11/PA12 are the USB D−/D+
+pins, which the USB peripheral drives directly without GPIO setup.
+
+## Port B
+
+| Pin | Mode | AF | Pull | In | Out | Function | |
+|---|---|---|---|---|---|---|---|
+| PB0 | analog | | | 0 | 0 | ADC_IN8 — potentiometer 2 | ✓ |
+| PB1 | analog | | | 0 | 0 | ADC_IN9 — **extra analog input, unused by the port** | ? |
+| PB3 | OUT | | pu | 1 | 1 | LCD **RS** (register select) | ✓ |
+| PB4 | OUT | | pu | 1 | 1 | LCD **RST** (reset) | ✓ |
+| PB5 | OUT | | pu | 0 | 0 | LCD **RW** (read/write) | ✓ |
+| PB6 | OUT | | pu | 1 | 1 | Power-button LEDs | ? |
+| PB7 | OUT | | pu | 0 | 0 | unidentified output, currently low | ✗ |
+| PB8 | OUT | | pu | 1 | 1 | **plain output — NOT I2C1 on this board** | ✅ |
+| PB9 | OUT | | pu | 1 | 1 | **plain output — NOT I2C1 on this board** | ✅ |
+| PB10 | **AF 1** | I2C2_SCL | | 1 | 0 | **I2C2 clock** — touch panel + EEPROM | ✅ |
+| PB11 | **AF 1** | I2C2_SDA | | 1 | 0 | **I2C2 data** — touch panel + EEPROM | ✅ |
+| PB15 | OUT | | pu | 1 | 1 | **Soft power latch** — holds the radio on | ✓ |
+
+Both I2C pins are **open-drain**, as the bus requires. PB14 is *not* configured,
+although the reference port claims it as part of the power latch.
+
+## Port C
+
+| Pin | Mode | AF | Pull | In | Out | Function | |
+|---|---|---|---|---|---|---|---|
+| PC0 | analog | | | 0 | 0 | ADC_IN10 — **battery voltage** | ✓ |
+
+Nothing else on port C is configured — notably **not PC12**, which the reference
+port claims as the touch interrupt, and **not PC9**, its optional backlight PWM
+pin (which its own header says needs a wire mod).
+
+## Port D
+
+| Pin | Mode | AF | Pull | In | Out | Function | |
+|---|---|---|---|---|---|---|---|
+| PD2 | OUT | | pu | 1 | 1 | LCD **CS** (chip select) | ✓ |
+| PD7 | OUT | | pu | 0 | 0 | LCD **RD** (read strobe) | ✓ |
+| PD10 | OUT | | pu | 1 | 1 | **Power-button LED** (lit) | ✓ |
+| PD11 | OUT | | pu | 1 | 1 | **Power-button LED** (lit) | ✓ |
+
+The i6X key matrix (PD12–PD15 lines, PC6–PC8 columns) is **absent** — expected,
+since the i6S has no key matrix and navigates by touch gestures instead.
+
+## Port E — LCD data bus and RF module
+
+This whole port splits cleanly in two: the low byte is the display bus, the high
+byte is the A7105 radio.
+
+| Pin | Mode | AF | Pull | In | Out | Function | |
+|---|---|---|---|---|---|---|---|
+| PE0 | OUT | | pu | 1 | 1 | LCD data **D0** | ✓ |
+| PE1 | OUT | | pu | 0 | 0 | LCD data **D1** | ✓ |
+| PE2 | OUT | | pu | 0 | 0 | LCD data **D2** | ✓ |
+| PE3 | OUT | | pu | 0 | 0 | LCD data **D3** | ✓ |
+| PE4 | OUT | | pu | 1 | 1 | LCD data **D4** | ✓ |
+| PE5 | OUT | | pu | 1 | 1 | LCD data **D5** | ✓ |
+| PE6 | OUT | | pu | 1 | 1 | LCD data **D6** | ✓ |
+| PE7 | OUT | | pu | 0 | 0 | LCD data **D7** | ✓ |
+| PE8 | OUT | | pu | 0 | 0 | A7105 **RxTx** direction | ✓ |
+| PE9 | OUT | | pu | 1 | 1 | A7105 **Tx** enable | ✓ |
+| PE10 | OUT | | pu | 1 | 1 | A7105 **RF0** | ✓ |
+| PE11 | OUT | | pu | 0 | 0 | A7105 **RF1** | ✓ |
+| PE12 | OUT | | | 1 | 1 | A7105 **SCN** (SPI chip select, active low) | ✓ |
+| PE13 | **AF 1** | SPI1_SCK | | 0 | 0 | A7105 **SCK** | ✅ |
+| PE14 | **AF 1** | SPI1_MISO | | 0 | 0 | A7105 MISO | ✅ |
+| PE15 | **AF 1** | SPI1_MOSI | | 1 | 0 | A7105 **SDIO** | ✅ |
+
+**Why SPI1 must be here:** SPI1's other possible pin sets are taken — PA5/PA6/PA7
+are analog inputs and PB3/PB4/PB5 are the LCD control lines — so the port E
+remap (AF1) is the only one left. SPI1 is clocked and enabled as a master
+(`SPI1_CR1 = 0x54`, baud = PCLK/8), and the reference port's own header places
+`RF_SCK` on PE13, `RF_SDIO` on PE15 and `RF_SCN` on PE12. Measurement, the
+process of elimination, and the existing port all agree.
+
+## Port F
+
+| Pin | Mode | AF | Pull | In | Out | Function | |
+|---|---|---|---|---|---|---|---|
+| PF3 | OUT | | pu | 0 | 0 | LCD backlight (fixed brightness) | ✓ |
+| PF10 | **AF 0** | ? | | 0 | 1 | unidentified alternate function | ✗ |
+
+PF2, which the reference port uses for the bind key, is not configured.
+
+---
+
+## Buses and peripherals in use
+
+Read from the clock-enable registers — a peripheral that is not clocked cannot
+be in use.
+
+| Register | Value | Enabled |
+|---|---|---|
+| `RCC_AHBENR` | `0x007E0015` | DMA1, SRAM, FLITF, **GPIOA–GPIOF** |
+| `RCC_APB2ENR` | `0x00051A01` | SYSCFG, **ADC**, **TIM1**, **SPI1**, TIM15, TIM17 |
+| `RCC_APB1ENR` | `0x00C00102` | TIM3, TIM14, **I2C2**, **USB** |
+
+**No USART is enabled at all.** The radio link is SPI (A7105), not serial.
+
+### I2C2 — the shared bus
+
+| Register | Value | Meaning |
+|---|---|---|
+| `I2C2_CR1` | `0x00000001` | peripheral enabled |
+| `I2C2_TIMINGR` | `0x10950C27` | ~400 kHz at 48 MHz PCLK |
+| `I2C2_CR2` | `0x02F404A0` | last transfer: **244-byte read from address 0x50**, AUTOEND |
+
+Address **0x50** is the standard 24Cxx **EEPROM** address, so the board carries
+an external I2C EEPROM — most likely holding models and settings. `CR2` only
+records the most recent transaction, so the touch controller (expected at 0x38)
+does not appear there but is very likely on this same bus.
+
+### I2C1 — not present on this board
+
+Every I2C1 register reads `0x00000000` and its clock is off. **The reference
+port drives the touch panel on I2C1/PB8/PB9, which does not exist here.** This
+is the single most important difference between the two board revisions.
+
+---
+
+## Pins the reference port claims that this board does not configure
+
+| Pin | Reference port's claim | Status here |
+|---|---|---|
+| PB8 / PB9 | touch I2C1 SCL / SDA | plain GPIO outputs — **wrong bus** |
+| PC12 | touch interrupt | never configured |
+| PB14 | power latch (with PB15) | never configured |
+| PC9 | backlight PWM | never configured (needs a wire mod) |
+| PD12–PD15, PC6–PC8 | key matrix | never configured (no matrix on i6S) |
+| PF2 | bind key | never configured |
+
+Not all of these are faults. The touch driver polls rather than using an
+interrupt, so PC12 being wrong is harmless; `PWR` handling and the key matrix
+are inherited from the i6X and partly disabled for the i6S.
+
+---
+
+## Open questions
+
+1. **PB7 and PF10** — configured by stock but unidentified.
+2. **PA4, PA5, PA7, PB1** — four analog inputs the stock firmware reads and the
+   port ignores. The i6S has switches and trims the i6X lacks, so these are
+   likely those controls. Worth mapping: it may be why some i6S controls do
+   nothing under this firmware.
+3. **Touch controller address** — assumed `0x38` (FT6236 default). Not yet
+   confirmed on this board; an I2C2 bus scan would settle it.
+4. **PB6** — the port's `I6S_LED_TEST` option drives PB6 as a "power button
+   LEDs test", but its README attributes the glowing LEDs to PD10/PD11. PB6 may
+   be a third LED or something else entirely. Untested.

@@ -58,7 +58,7 @@ jobs:
             -DGVARS=NO -DLUA=NO -DLUA_COMPILER=NO \
             -DDISABLE_COMPANION=YES \
             -DUSB_MSD=YES -DUSB_SERIAL=OFF \
-            -DPCBI6X_ELRS=YES -DCRSF_PIN_SWD=ON \
+            -DPCBI6X_ELRS=YES -DCRSF_PIN_SWD=OFF \
             -DSBUS_TRAINER=NO \
             -DFLIGHT_MODES=${{ matrix.flight_modes }} \
             -DTIMERS=3 -DPPM_CENTER_ADJUSTABLE=ON \

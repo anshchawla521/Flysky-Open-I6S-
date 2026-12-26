@@ -1,5 +1,10 @@
 /*
- * FS-i6S touch panel (FT6236 on I2C1: SCL=PB8, SDA=PB9, RST=PA15, INT=PC12).
+ * FS-i6S touch panel (FT6236).
+ *
+ * BUS DIFFERS BY BOARD REVISION -- see the TP_I2C_IS_I2C2 block below.
+ *   V3.2 / APM32 (reference port's board): I2C1, SCL=PB8,  SDA=PB9
+ *   V3.0 / genuine STM32 (this board):     I2C2, SCL=PB10, SDA=PB11
+ * RST=PA15 and INT=PC12 are unchanged.
  *
  * The i6S has no key matrix, so menu navigation is derived from touch gestures:
  *   tap top strip    -> KEY_UP        swipe up    -> KEY_UP
@@ -15,7 +20,49 @@
 
 #if defined(PCBI6S)
 
-#define TP_I2C            I2C1
+/* ---------------------------------------------------------------------------
+ * Which I2C bus the touch panel sits on, by board revision.
+ *
+ * Set to 1 for FS_I6S_V3.0 (genuine STM32F072), 0 for FS_I6S_V3.2 (APM32).
+ *
+ * Measured, not guessed: the V3.0 board's stock firmware was halted over SWD
+ * WITHOUT a reset, so its live peripheral registers could be read. They showed
+ *   RCC_APB1ENR = 0x00C00102  -> I2C2 clocked, I2C1 NOT clocked
+ *   GPIOB_AFRH  = 0x00001100  -> PB10/PB11 on AF1 (= I2C2_SCL/SDA), open-drain
+ *   I2C2_TIMINGR= 0x10950C27  -> a real bus timing
+ *   every I2C1 register        -> 0x00000000, i.e. the bus is unused
+ * PB8/PB9 on V3.0 are plain GPIO outputs driven high, not an I2C bus at all.
+ *
+ * CLOCK SOURCE DIFFERS TOO, which is easy to miss: on STM32F0, I2C1 can be
+ * switched to the 8 MHz HSI (RCC_CFGR3_I2C1SW), but I2C2 has no such mux and
+ * is always clocked from PCLK. This firmware runs SYSCLK = PCLK = 48 MHz
+ * (PLL from the 8 MHz HSE), so a TIMINGR computed for 8 MHz would clock the
+ * bus 6x too slowly. The V3.0 value below is the one the stock firmware itself
+ * programs on this bus (~400 kHz at 48 MHz) -- known-good on this hardware,
+ * and on a bus it shares with the board's I2C EEPROM at address 0x50.
+ * ------------------------------------------------------------------------- */
+#define TP_I2C_IS_I2C2    1
+
+#if TP_I2C_IS_I2C2
+  #define TP_I2C          I2C2
+  #define TP_SCL_PIN      GPIO_Pin_10
+  #define TP_SDA_PIN      GPIO_Pin_11
+  #define TP_SCL_SRC      GPIO_PinSource10
+  #define TP_SDA_SRC      GPIO_PinSource11
+  #define TP_TIMINGR      0x10950C27   // ~400 kHz @ 48 MHz PCLK (from stock fw)
+  #define TP_I2C_CLK_EN() do { RCC->APB1ENR |= RCC_APB1ENR_I2C2EN; } while (0)
+#else
+  #define TP_I2C          I2C1
+  #define TP_SCL_PIN      GPIO_Pin_8
+  #define TP_SDA_PIN      GPIO_Pin_9
+  #define TP_SCL_SRC      GPIO_PinSource8
+  #define TP_SDA_SRC      GPIO_PinSource9
+  #define TP_TIMINGR      0x00310309   // 400 kHz @ 8 MHz HSI
+  #define TP_I2C_CLK_EN() do { RCC->APB1ENR |= RCC_APB1ENR_I2C1EN; \
+                               RCC->CR |= RCC_CR_HSION; \
+                               RCC->CFGR3 &= ~RCC_CFGR3_I2C1SW; } while (0)
+#endif
+
 #define TP_ADDR           (0x38 << 1)
 #define TP_WAIT_LOOPS     3000
 #define TP_WARMUP_TICKS   40      // FT6236 needs ~300 ms after reset
@@ -211,9 +258,7 @@ static bool tpRead(uint8_t reg, uint8_t * buf, uint8_t n)
 void touchInit()
 {
   RCC->AHBENR |= RCC_AHBENR_GPIOAEN | RCC_AHBENR_GPIOBEN;
-  RCC->APB1ENR |= RCC_APB1ENR_I2C1EN;
-  RCC->CR |= RCC_CR_HSION;            // I2C1 kernel clock = HSI 8 MHz
-  RCC->CFGR3 &= ~RCC_CFGR3_I2C1SW;
+  TP_I2C_CLK_EN();   // also selects the kernel clock, where there is a choice
 
   GPIO_InitTypeDef gpio;
   GPIO_StructInit(&gpio);
@@ -236,10 +281,12 @@ void touchInit()
   gpio.GPIO_PuPd = GPIO_PuPd_UP;
   GPIO_Init(GPIOC, &gpio);
 
-  // I2C1 pins PB8 (SCL) / PB9 (SDA), AF1, open drain
-  GPIO_PinAFConfig(GPIOB, GPIO_PinSource8, GPIO_AF_1);
-  GPIO_PinAFConfig(GPIOB, GPIO_PinSource9, GPIO_AF_1);
-  gpio.GPIO_Pin = GPIO_Pin_8 | GPIO_Pin_9;
+  // SCL/SDA, AF1 on both revisions, open drain.
+  // AF1 happens to select I2C1 on PB8/PB9 and I2C2 on PB10/PB11, so only the
+  // pin numbers change between revisions, not the alternate-function number.
+  GPIO_PinAFConfig(GPIOB, TP_SCL_SRC, GPIO_AF_1);
+  GPIO_PinAFConfig(GPIOB, TP_SDA_SRC, GPIO_AF_1);
+  gpio.GPIO_Pin = TP_SCL_PIN | TP_SDA_PIN;
   gpio.GPIO_Mode = GPIO_Mode_AF;
   gpio.GPIO_OType = GPIO_OType_OD;
   gpio.GPIO_Speed = GPIO_Speed_10MHz;
@@ -247,7 +294,7 @@ void touchInit()
   GPIO_Init(GPIOB, &gpio);
 
   TP_I2C->CR1 = 0;
-  TP_I2C->TIMINGR = 0x00310309;       // 400 kHz @ 8 MHz
+  TP_I2C->TIMINGR = TP_TIMINGR;
   TP_I2C->CR1 = I2C_CR1_PE;
 }
 

@@ -1,0 +1,37 @@
+Info : STLINK V2J29S7 (API v2) VID:PID 0483:3748
+Info : Target voltage: 3.287475
+Info : clock speed 480 kHz
+Info : SWD DPIDR 0x0bb11477
+Info : [stm32f0x.cpu] Cortex-M0 r0p0 processor detected
+Info : [stm32f0x.cpu] target has 4 breakpoints, 2 watchpoints
+Info : [stm32f0x.cpu] Examination succeed
+Info : [stm32f0x.cpu] starting gdb server on 3333
+Info : Listening on port 3333 for gdb connections
+Info : Unable to match requested speed 1000 kHz, using 950 kHz
+Info : Unable to match requested speed 1000 kHz, using 950 kHz
+[stm32f0x.cpu] halted due to debug-request, current mode: Thread 
+xPSR: 0xc1000000 pc: 0x080000d4 msp: 0x20000b48
+===== DEVICE IDENTITY =====
+DBGMCU_IDCODE (expect low 12 bits = 0x448 for F071/F072):
+0x40015800: 20016448 
+Flash size in KiB (expect 0x0080 = 128):
+0x1ffff7cc: 0080 
+Unique device ID (96-bit):
+0x1ffff7ac: 00260022 42335716 20383836 
+===== PROTECTION STATE =====
+FLASH_OBR: bit0=OPTERR, bit1=RDP level1, bit2=RDP level2
+0x4002201c: ffffff00 
+FLASH_WRPR (0xFFFFFFFF = no write protect):
+0x40022020: ffffffff 
+===== FLASH READ TEST (the decisive one) =====
+word0 = initial SP, expect 0x2000xxxx
+word1 = reset handler, expect 0x080xxxxx
+All zeros, all 0xFF, or an error means RDP is locked.
+0x08000000: 20000b48 080000d5 080000dd 080000df 00000000 00000000 00000000 00000000 
+===== FLASH BANK INFO =====
+Info : device id = 0x20016448
+Info : flash size = 128 KiB
+===== END =====
+Info : Unable to match requested speed 1000 kHz, using 950 kHz
+Info : Unable to match requested speed 1000 kHz, using 950 kHz
+shutdown command invoked

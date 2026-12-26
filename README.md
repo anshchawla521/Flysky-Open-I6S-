@@ -1,67 +1,195 @@
-# OpenI6S 2.3.0.3
+# OpenI6S 2.3.0.3 — V3.0 / genuine STM32 variant
 
-OpenI6S is an OpenTX-based firmware for the FlySky FS-i6S (touch screen, APM32F072VBT6). It adds ELRS/CRSF on the SWD clock pad with no resistor removal, glowing power-button LEDs, USB joystick and USB backup.
+OpenI6S is an OpenTX-based firmware for the **FlySky FS-i6S** touch-screen
+transmitter. It adds ELRS/CRSF support, glowing power-button LEDs, USB joystick
+and USB backup.
+
+**This fork is adapted for a board revision V3.0 carrying a genuine
+STMicroelectronics STM32F072 — not the APM32F072 of the upstream project.**
 
 Not affiliated with FlySky. Flash at your own risk.
 
+---
+
+## ⚠️ Read this first: there are two different i6S boards
+
+The upstream OpenI6S project was developed on a **V3.2** board with a **Geehy
+APM32F072** clone. This fork targets a **V3.0** board with the **original ST
+chip**, and the two are *not* wired the same.
+
+| | Upstream OpenI6S | **This fork** |
+|---|---|---|
+| PCB revision | **FS_I6S_V3.2** | **FS_I6S_V3.0** |
+| Manufacturing date | 2018/10/15 | 2016/03/16 |
+| Microcontroller | **APM32F072VBT6** (Geehy clone) | **STM32F072VB** (genuine ST) |
+| USB DFU VID:PID | `314b:0106` | `0483:df11` |
+
+> Photos of both boards will be added to [`docs/photos/`](docs/photos/).
+
+**Check your board label before flashing anything from here.** If it reads
+FS_I6S_V3.2, use [upstream](https://github.com/Rakish123/Flysky-Open-I6S-)
+instead — or set `TP_I2C_IS_I2C2` to `0` in
+[`radio/src/targets/flysky/touch_driver.cpp`](radio/src/targets/flysky/touch_driver.cpp)
+and rebuild.
+
+### What actually had to change
+
+The APM32 is pin- and register-compatible with the STM32, so the *chip* was
+never the problem. The **board wiring** is. Verified by halting this radio's own
+stock FlySky firmware over SWD and reading its live peripheral registers:
+
+| | Upstream (V3.2) | **This board (V3.0), measured** |
+|---|---|---|
+| Touch panel bus | I2C**1** | **I2C2** |
+| SCL / SDA | PB8 / PB9 | **PB10 / PB11** |
+| I2C1 | in use | **unused — every register reads `0x00000000`** |
+| PB8 / PB9 | I2C1 alternate function | **plain GPIO outputs, driven high** |
+
+Flashing the upstream build on a V3.0 board therefore leaves the **touchscreen
+completely dead**, with no error and no crash. Since the i6S has no menu keys
+and this firmware navigates entirely by touch gestures, that bricks the user
+interface rather than merely degrading it. (Upstream's troubleshooting table
+blames a "wrong build" for dead touch — on a V3.0 board the real cause is this
+bus difference.)
+
+A second, subtler difference: on the STM32F0, **I2C1 can be clocked from the
+8 MHz HSI, but I2C2 is always clocked from PCLK.** This firmware runs
+SYSCLK = PCLK = 48 MHz, so upstream's bus timing — computed for 8 MHz — would
+have been six times too slow even after moving the pins. This fork uses the
+timing the stock firmware itself programs (`0x10950C27`, ~400 kHz at 48 MHz),
+which is known-good on this board and on a bus it shares with the onboard I2C
+EEPROM at address `0x50`.
+
+**ELRS has also been moved off the SWD pins.** Upstream puts CRSF on PA14
+(SWCLK) and PA15 — but PA15 is the touch panel's reset line, and PA14 is the
+only debug route back if a flash goes wrong. This fork builds with
+`CRSF_PIN_SWD=OFF`, putting telemetry on **USART1 (PA9/PA10)** instead.
+
+A complete, measured pin map for this board is in **[`PINMAP.md`](PINMAP.md)**,
+with supporting register evidence in [`HARDWARE.md`](HARDWARE.md) and the raw
+probe log in [`evidence/`](evidence/).
+
+---
+
+## Status on this board
+
+| Item | State |
+|---|---|
+| Stock firmware backup | **Done** — two independent dumps, matching SHA-256 |
+| Restore to stock | **Done and verified** — radio boots normally afterwards |
+| V3.0 pin map | **Measured** from the running stock firmware |
+| Touch on I2C2 | **Ported**, builds clean — **not yet tested on hardware** |
+| ELRS off the SWD pins | **Done** |
+| LCD / key / ADC pin map | Matches upstream (verified against measurements) |
+
+Build size — **RAM, not flash, is the binding constraint**:
+
+| | Used | Free |
+|---|---|---|
+| Flash | 122,492 / 131,072 (93%) | 8,580 B |
+| RAM | 15,364 / 16,384 (93%) | **1,020 B** |
+
+---
+
 ## What works
 
-- Boot, touch UI, EEPROM model storage, sticks and switches, internal FlySky module binding
-- ELRS/CRSF on the SWCLK pad (PA14, USART2); rear buttons and KEY2 stay usable
-- Power-button LEDs glow (PD10/PD11); Hardware menu option "Thr centr" for a spring-centred left stick (off by default)
+- Boot, touch UI, EEPROM model storage, sticks and switches, internal FlySky
+  module binding
+- ELRS/CRSF on USART1 (PA9/PA10)
+- Power-button LEDs glow (PD10/PD11); Hardware menu option "Thr centr" for a
+  spring-centred left stick (off by default)
 - USB joystick and USB mass-storage backup
 - Update from the touch menu (Bootloader item) over DFU
-- Flight modes (5 modes, per-mode trims, switch selectable); the active mode name shows on the main screen next to the clock
-- "Save settings" in the main-screen pop-up (tap the centre of the main screen): writes your settings immediately
-- INAV Lite telemetry screen (Tools menu, or as a telemetry screen type) for INAV flight controllers over CRSF/ELRS telemetry
-- Timer 1 is shown small at the top-right of the main screen
+- Flight modes (5 modes, per-mode trims, switch selectable)
+- "Save settings" in the main-screen pop-up
+- INAV Lite telemetry screen for INAV flight controllers over CRSF/ELRS
 - Not included: Lua, GVARS, AFHDS 1 (the internal module speaks AFHDS 2A only)
 
-## Files and checksums
-
-| File | Purpose | SHA-256 (start…end) |
-| --- | --- | --- |
-| OpenI6S_2.3.0.3.bin | Current release (built with GNU arm-none-eabi-gcc, 125,596 bytes) | e69d6d75…61367a68 |
-| OpenI6S_2.3.0.3_heli.bin | Heli version: same as above plus the Heli menu (126,560 bytes) | c2db952e…edbdb204 |
-| OpenI6S_2.3.0.3_previous_clang.bin | Earlier build of 2.3.0.3 (no flight modes, Save settings or INAV) | 0d03d9b0…058f709a |
-| i6s_port_2.3.0.3.patch | Source changes against OpenI6X commit 80bed13 (GPLv2) | 6f5fb6fc…90fd0d34 |
+---
 
 ## Before you start
 
-1. Check the board label reads FS_I6S_V3.2.
-2. Back up the stock firmware (128 KB) and keep it safe; the first flash from a protected unit erases it.
-3. Do not share the stock FlySky firmware; dump your own.
+1. **Check the board label reads FS_I6S_V3.0.** See the warning above.
+2. **Back up the stock firmware first.** `tools/` does this over SWD and refuses
+   to accept a dump unless two independent reads hash identically.
+3. **Dump your own.** FlySky's stock firmware is proprietary and is *not*
+   committed here. [`backup/sha256.txt`](backup/) records the hashes measured
+   from a V3.0 board, so you can confirm your own dump matches — but the image
+   itself is yours to make, not ours to redistribute.
 
-## First flash
+### Readout protection
 
-**Unprotected radio (BOOT0 + DFU):**
+This V3.0 board shipped with **RDP off**, so its stock firmware was readable:
 
-1. Power off, jumper BOOT0 high and power on. The screen stays black; that is normal.
-2. Open QMK Toolbox, load `OpenI6S_2.3.0.3.bin`, flash at 0x08000000.
-3. Read the log lines above "Flash complete"; the tool prints it even when an erase was refused.
-4. Remove the jumper and restart.
+    FLASH_OBR  = 0xffffff00   (RDP bits clear)
+    FLASH_WRPR = 0xffffffff   (no write protection)
+    RDP byte   = 0xAA         (level 0)
 
-**Read-protected radio (new units), or any radio with an ST-Link:** DFU refuses erase and write on a read-protected unit, so use an ST-Link debugger. See the next section.
+Newer units ship read-protected. Clearing RDP **mass-erases the flash**, so on
+those the stock firmware is lost the moment you unlock the chip — there is no
+way to back it up first.
 
-## First flash with an ST-Link USB debugger
+---
 
-You need an ST-Link V2 (the small USB dongle) and the free STM32CubeProgrammer from ST. Use STM32CubeProgrammer, not the older ST-LINK Utility: on this APM32 chip the Utility's mass erase fails, while CubeProgrammer works.
+## Flashing with an ST-Link
 
-1. Open the radio and find the SWD pads on the board: SWDIO, SWCLK and GND. Solder thin wires, or hold pogo pins on the pads.
-2. Connect the ST-Link: SWDIO to SWDIO, SWCLK to SWCLK, GND to GND. Power the radio from its own battery and do not connect the ST-Link 3.3 V pin while the radio is powered by its battery.
-3. Plug the ST-Link into the PC and open STM32CubeProgrammer. At the top right choose **ST-LINK** as the interface, set the mode to **Normal** (or **Under reset** if it will not connect), the port to **SWD**, and click **Connect**.
-4. A new radio is read-protected. Open the **OB** (Option Bytes) tab on the left, open **Read Out Protection**, set **RDP** to **AA** (level 0) and click **Apply**. This erases the stock firmware, so make sure you have kept a backup if you want one. The chip resets and may disconnect; click **Connect** again.
-5. Open the **Erasing & Programming** tab (the icon with the pencil on a chip). Click **Browse** and choose `OpenI6S_2.3.0.3.bin`. Set **Start address** to `0x08000000`. Tick **Verify programming**. Do not tick "Full chip erase".
-6. Click **Start Programming**. Wait for "File download complete" and "Download verified successfully".
-7. Click **Disconnect**, remove the ST-Link wires and power the radio on. After this you can update from the touch menu with the Bootloader item, without any wires.
+The i6S exposes no test points for the MCU, so the ST-Link is soldered directly
+to the chip.
 
-If the programmer cannot connect, try **Under reset** mode, check the GND wire, and try slower SWD speed. Once OpenI6S is running with ELRS on the SWD pad, the ST-Link can only attach under reset.
+| ST-Link V2 | Radio |
+|---|---|
+| SWDIO | PA13 |
+| SWCLK | PA14 |
+| GND | board ground |
+| Pin 1 — VAPP | MCU 3.3 V rail (sense only) |
 
-**Video:** [How to flash the firmware](PASTE_YOUR_VIDEO_LINK_HERE)
+**Check the reported target voltage before trusting a session** — it should read
+~3.3 V. On this board a failing pin-1 joint read 2.3–2.7 V while *intermittently
+working*, which produced far more confusing failures than a clean break would
+have.
+
+Run from `tools/`. Scripts 01–03 and 05–06 are read-only; **04 is the only one
+that writes to flash.**
+
+```powershell
+.\01-identify.ps1        # chip ID, flash size, readout protection, read test
+.\02-backup.ps1          # two independent dumps, refuses unless hashes match
+python -I .\03-check-dump.py ..\backup\fsi6s-v3.0-stock-flash.bin
+.\05-probe-hardware.ps1  # read live peripheral config from stock firmware
+python -I .\06-decode-probe.py ..\evidence\probe-v30-stock-peripherals.log
+.\04-restore.ps1         # WRITES: restore the stock dump, then verify
+```
+
+Because this board has a genuine ST chip, plain OpenOCD works and
+STM32CubeProgrammer is not required. (Upstream recommends CubeProgrammer because
+the ST-LINK Utility's mass erase fails on the APM32.)
+
+### If the radio freezes
+
+A halted core leaves the radio stuck on whatever was on screen, and **the power
+button will not switch it off**, because the i6S holds its own power in
+software. Disconnect and reconnect the battery. Every script here resumes the
+core before exiting, so this should not happen — if it does, something exited
+abnormally.
+
+---
+
+## Building
+
+This repository holds **only the changed files**; they are applied over upstream
+OpenI6X commit `80bed13`. `tools/build-i6s.sh` reproduces the whole thing, and
+`.github/workflows/build-i6s.yml` does the same in CI.
+
+Note for Windows: OpenI6X emits its linker flag as `-T${...}` unquoted, so a
+project path containing a space fails with *"cannot open linker script file"*.
+The build script patches this.
+
+---
 
 ## Touch navigation
 
-The FS-i6S has no menu keys, so the touch screen replaces them. Gestures work anywhere on the screen.
+The FS-i6S has no menu keys, so the touch screen replaces them. Gestures work
+anywhere on the screen.
 
 | Gesture | Action |
 | --- | --- |
@@ -70,58 +198,45 @@ The FS-i6S has no menu keys, so the touch screen replaces them. Gestures work an
 | Tap the left strip, swipe left, or touch with two fingers | Back / exit |
 | Tap the right strip, or swipe right | Right (next page, or open an item) |
 | Tap the centre (in menus) | Enter / select / edit a value |
-| Double-tap the centre of the main screen | Pop-up: Save settings, Reset, Statistics (a single tap does nothing there) |
+| Double-tap the centre of the main screen | Pop-up: Save settings, Reset, Statistics |
 | Hold the centre (about 0.25 s) | Long Enter: model menu from the main screen |
 | Hold the right strip | Radio settings from the main screen |
-| Tap the right strip, with the cursor on the top (page-title) row of a menu | Next page |
-| Hold the right strip, with the cursor on the top row of a menu | Previous page |
 | Hold the top or bottom strip on the main screen | Statistics / telemetry screens |
 | Hold a strip in a menu | Key repeat (for fast value changes) |
 
-Screen layout for taps: top and bottom quarters are the Up and Down strips; the left third is Back; the right quarter is Right; the area in between is Enter.
+Screen layout for taps: top and bottom quarters are the Up and Down strips; the
+left third is Back; the right quarter is Right; the area in between is Enter.
 
-**Editing values:** tap the centre to edit, then Up/Down (tap or swipe) to change the value, then tap the centre again to confirm. Hold Up or Down to change fast.
+**Editing values:** tap the centre to edit, then Up/Down to change, then tap the
+centre again to confirm. **Editing names:** an on-screen keyboard appears.
 
-**Editing names:** an on-screen keyboard appears. The top strip of the keyboard switches between ABC, abc and 123, moves the cursor with < and >, and OK finishes. Tap the letters directly.
+**Touch trims:** the trim bars run along the screen edges. To avoid accidental
+changes, **hold a trim bar for about 2 seconds** until it beeps and its marker
+turns solid black; for 3 seconds after your last touch you can then tap to
+adjust. Enable under Radio Setup > "Touch trims".
 
-**Touch trims:** the trim bars are along the screen edges (left and right edges for the vertical trims, bottom corners for the horizontal trims). To avoid accidental changes, **hold a trim bar for about 2 seconds**: it beeps and its marker turns solid black. For 3 seconds after your last touch you can then tap the bar (or hold it to repeat) to change the trim; the touch area for the selected bar is larger. After 3 seconds without touching it deselects by itself, and any other touch cancels it. A quick tap on an unselected trim bar does nothing. Turn this on under Radio Setup > "Touch trims"; "Trim lock" in the same menu blocks all touch trim changes.
-
-## Main screen
-
-Double-tap the centre of the main screen for the pop-up: Save settings, Reset and Statistics. Settings are also saved when you power off with the soft button; the "zzz" screen can last up to about 5 seconds while that happens, so wait for the radio to switch off completely.
-
-## Flight modes
-
-Open the Model menu and go to the Flight modes page. FM0 is the default mode. Give FM1 to FM4 a name and a switch position; the lowest-numbered active mode wins. Each mode can have its own trims, and mix lines can be limited to a flight mode.
-
-## Heli version
-
-`OpenI6S_2.3.0.3_heli.bin` is a separate build for helicopter models. It is identical to the main release (flight modes, Save settings, INAV Lite) and adds the **Heli** page to Model setup: swash type, collective/cyclic/elevator mixing and swash ring. Flash it the same way as the main firmware. Models and settings carry over between the two builds. Test with servos only, before it goes into a real helicopter. Use flight modes for idle-up.
-
-## Later updates
-
-Open the touch menu and choose Bootloader, then flash the new .bin with QMK Toolbox. No jumper needed.
-
-## ELRS wiring
-
-Connect the module signal (for example R9M S.Port) to the SWCLK pad. No resistor removal. An ST-Link cannot attach while ELRS runs; use connect-under-reset or the Bootloader menu item.
-
-## Spring-centred left stick
-
-Hardware menu, "Thr centr". Off by default (stick lowered). When on: the dead zone also applies to the throttle stick, the power-on throttle warning is skipped, and throttle trim works around the centre. Recalibrate the left stick at its centre after switching it on.
+---
 
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 | --- | --- |
+| **Touch dead after flashing** | On a V3.0 board, an upstream (V3.2) build drives I2C1; this board's panel is on I2C2. Use this fork |
 | Black screen with jumper fitted | The DFU loader is running; remove the jumper |
-| "Flash complete" but old firmware | Erase was refused (read protection); see read-protected steps |
-| dfu-util does nothing useful | Use dfu-util 0.11 (QMK Toolbox), not the 0.7 copy in Companion |
-| Touch dead after flashing | Wrong build; reflash a known good .bin via BOOT0 |
-| ST-Link cannot connect | ELRS owns the SWD pin; connect under reset |
+| "Flash complete" but old firmware | Erase was refused (read protection) |
+| Radio stuck on a screen, won't power off | Core left halted by a debugger; disconnect the battery |
+| ST-Link reads 2.3–2.7 V | Failing VAPP solder joint — reflow it before writing anything |
+| ST-Link cannot connect | Try connect-under-reset; check GND; try a slower SWD speed |
+
+---
 
 ## Credits and licence
 
-Based on OpenTX and OpenI6X, released under GPLv2. The source changes are in `i6s_port_2.3.0.3.patch` and in this repository. The release .bin is built with the GNU Arm compiler by GitHub Actions (`build-i6s.yml`, job `flight-modes`).
+Based on OpenTX and [OpenI6X](https://github.com/OpenI6X/opentx), released under
+**GPLv2**.
 
-The repository holds only the changed files; apply them over OpenI6X commit 80bed13 ("Github releases publish fix").
+The i6S port, including the FT6236 touch driver and the gesture-to-key mapping
+that makes this radio usable without menu keys, is the work of
+[Rakish123/Flysky-Open-I6S-](https://github.com/Rakish123/Flysky-Open-I6S-).
+This fork only adapts it to the V3.0 / genuine-STM32 board and adds the SWD
+backup, restore and hardware-probing tooling.
