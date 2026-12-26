@@ -100,7 +100,9 @@ already said: `I2C = I2C2`, `PB10`/`PB11`, `I2C_ADDRESS_EEPROM = 0xA0`
 | V3.0 pin map | **Measured**, and touch confirmed by bus scan |
 | Touch controller at 0x38 on PB8/PB9 | **Confirmed on hardware** |
 | ELRS off the SWD pins | **Done** |
-| This firmware running on the radio | **Not yet flashed or tested** |
+| **This firmware flashed and running** | **Done** — write verified against the device |
+| **Touch working under this firmware** | **Confirmed** — `fails=0`, `backoff=0`, panel reporting fingers |
+| RF link / binding, USB, telemetry | Not yet exercised |
 
 Build size — **RAM, not flash, is the binding constraint**:
 
@@ -187,6 +189,7 @@ python -I .\03-check-dump.py ..\backup\fsi6s-v3.0-stock-flash.bin
 python -I .\06-decode-probe.py ..\evidence\probe-v30-stock-peripherals.log
 .\07-i2c-scan.ps1        # scan I2C2 for devices (EEPROM as positive control)
 .\08-touch-locate.ps1    # locate the touch controller, incl. bit-banged buses
+.\09-touch-health.ps1    # is the running firmware talking to the panel?
 .\04-restore.ps1         # WRITES: restore the stock dump, then verify
 ```
 
