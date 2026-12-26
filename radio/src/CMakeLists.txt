@@ -460,7 +460,10 @@ if(NOT MSVC)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${COMMON_FLAGS}")
 
     # these are in addition to CMAKE_CXX_FLAGS
-    set(CMAKE_EXE_LINKER_FLAGS "-lm -T${RADIO_SRC_DIRECTORY}/${LINKER_SCRIPT} -Wl,-Map=firmware.map,--cref,--no-warn-mismatch,--no-warn-rwx-segments,--gc-sections")
+    # The path is quoted deliberately: an unquoted -T${...} breaks any
+    # build whose project directory contains a space (ld then reports
+    # "cannot open linker script file" truncated at the space).
+    set(CMAKE_EXE_LINKER_FLAGS "-lm -T\"${RADIO_SRC_DIRECTORY}/${LINKER_SCRIPT}\" -Wl,-Map=firmware.map,--cref,--no-warn-mismatch,--no-warn-rwx-segments,--gc-sections")
 
     if(SEMIHOSTING)
       add_definitions(-DSEMIHOSTING)

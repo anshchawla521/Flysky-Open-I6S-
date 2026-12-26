@@ -63,6 +63,28 @@
                                RCC->CFGR3 &= ~RCC_CFGR3_I2C1SW; } while (0)
 #endif
 
+/*
+ * ---- The V3.0 touch panel SHARES its bus with the board's EEPROM ----
+ *
+ * hal.h already puts the 24Cxx EEPROM on exactly this peripheral and these
+ * pins (I2C = I2C2, GPIOB PB10/PB11, AF1, I2C_ADDRESS_EEPROM = 0xA0 = 0x50<<1),
+ * which independently corroborates the probe: the stock firmware's last I2C2
+ * transfer was a read from address 0x50.
+ *
+ * On the V3.2 board touch sat on I2C1, a different peripheral, so the two
+ * drivers never met. Here they are the same peripheral, and i2c_driver.cpp owns
+ * it: it configures the pins, programs the timing, and re-initialises the bus
+ * when a transfer fails. This driver must therefore NOT program its own timing
+ * on top, nor toggle PE behind the EEPROM's back -- doing either mid-transfer
+ * can abort a model or settings write. i2cInit() is idempotent, so deferring to
+ * it is both safe and correct regardless of which driver starts first.
+ */
+#if TP_I2C_IS_I2C2
+  #define TP_BUS_SHARED_WITH_EEPROM  1
+#else
+  #define TP_BUS_SHARED_WITH_EEPROM  0
+#endif
+
 #define TP_ADDR           (0x38 << 1)
 #define TP_WAIT_LOOPS     3000
 #define TP_WARMUP_TICKS   40      // FT6236 needs ~300 ms after reset
@@ -212,8 +234,12 @@ void i6sKbdDraw()
 
 static bool tpFail()
 {
+#if TP_BUS_SHARED_WITH_EEPROM
+  i2cInit();                    // shared bus: let its owner re-establish it
+#else
   TP_I2C->CR1 &= ~I2C_CR1_PE;   // peripheral reset clears a stuck state
   TP_I2C->CR1 |= I2C_CR1_PE;
+#endif
   return false;
 }
 
@@ -281,9 +307,17 @@ void touchInit()
   gpio.GPIO_PuPd = GPIO_PuPd_UP;
   GPIO_Init(GPIOC, &gpio);
 
-  // SCL/SDA, AF1 on both revisions, open drain.
-  // AF1 happens to select I2C1 on PB8/PB9 and I2C2 on PB10/PB11, so only the
-  // pin numbers change between revisions, not the alternate-function number.
+#if TP_BUS_SHARED_WITH_EEPROM
+  // The EEPROM driver owns the pins, the timing and the bus. Calling it here
+  // rather than duplicating the setup means there is exactly one owner, so the
+  // two drivers cannot program conflicting timings over each other.
+  // (Measured on this board, for reference: stock firmware programs
+  //  TIMINGR = 0x10950C27, ~400 kHz at 48 MHz. hal.h's I2C_TIMING is the same
+  //  speed class, so no change is needed.)
+  i2cInit();
+#else
+  // SCL/SDA, AF1, open drain. AF1 selects I2C1 on PB8/PB9 and I2C2 on
+  // PB10/PB11, so between revisions only the pin numbers change.
   GPIO_PinAFConfig(GPIOB, TP_SCL_SRC, GPIO_AF_1);
   GPIO_PinAFConfig(GPIOB, TP_SDA_SRC, GPIO_AF_1);
   gpio.GPIO_Pin = TP_SCL_PIN | TP_SDA_PIN;
@@ -296,6 +330,7 @@ void touchInit()
   TP_I2C->CR1 = 0;
   TP_I2C->TIMINGR = TP_TIMINGR;
   TP_I2C->CR1 = I2C_CR1_PE;
+#endif
 }
 
 void touchPoll()

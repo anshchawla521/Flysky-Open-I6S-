@@ -60,6 +60,15 @@ timing the stock firmware itself programs (`0x10950C27`, ~400 kHz at 48 MHz),
 which is known-good on this board and on a bus it shares with the onboard I2C
 EEPROM at address `0x50`.
 
+**Touch and the EEPROM share one bus on this board.** The port's `hal.h` already
+placed the 24Cxx EEPROM on I2C2 at `PB10`/`PB11`, address `0xA0` (`0x50 << 1`) —
+independently confirming the measurement, and showing the touch driver was the
+only thing pointed at the wrong bus. Because the two now share a peripheral
+(they did not on V3.2), `i2c_driver.cpp` is the single owner of the pins, timing
+and error recovery, and the touch driver defers to it. Without that, a touch
+poll every 10 ms could reset the peripheral underneath a model or settings
+write.
+
 **ELRS has also been moved off the SWD pins.** Upstream puts CRSF on PA14
 (SWCLK) and PA15 — but PA15 is the touch panel's reset line, and PA14 is the
 only debug route back if a flash goes wrong. This fork builds with

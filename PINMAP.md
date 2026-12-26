@@ -158,9 +158,22 @@ be in use.
 | `I2C2_CR2` | `0x02F404A0` | last transfer: **244-byte read from address 0x50**, AUTOEND |
 
 Address **0x50** is the standard 24Cxx **EEPROM** address, so the board carries
-an external I2C EEPROM — most likely holding models and settings. `CR2` only
-records the most recent transaction, so the touch controller (expected at 0x38)
-does not appear there but is very likely on this same bus.
+an external I2C EEPROM holding models and settings.
+
+**The port's own `hal.h` independently confirms this**, and it was already
+correct: it defines `I2C = I2C2`, `GPIOB` `PB10`/`PB11`, `GPIO_AF_1` and
+`I2C_ADDRESS_EEPROM = 0xA0` (= `0x50 << 1`). So the EEPROM driver always
+targeted I2C2 on exactly these pins — it was only the *touch* driver that was
+pointed at I2C1. Two independent sources, the measurement and the port's own
+header, agree on this bus.
+
+`CR2` records only the most recent transaction, so the touch controller
+(expected at `0x38`) does not appear there, but on this board it shares this
+same bus. **That sharing is new to V3.0**: on V3.2 touch sat on I2C1, a separate
+peripheral, so the two drivers never interacted. Here `i2c_driver.cpp` owns the
+peripheral — pins, timing and error recovery — and `touch_driver.cpp` defers to
+it via `i2cInit()` rather than programming its own timing or toggling `PE`,
+either of which could abort a model or settings write mid-transfer.
 
 ### I2C1 — not present on this board
 
