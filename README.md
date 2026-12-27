@@ -102,7 +102,9 @@ already said: `I2C = I2C2`, `PB10`/`PB11`, `I2C_ADDRESS_EEPROM = 0xA0`
 | ELRS off the SWD pins | **Done** |
 | **This firmware flashed and running** | **Done** — write verified against the device |
 | **Touch working under this firmware** | **Confirmed** — `fails=0`, `backoff=0`, panel reporting fingers |
-| RF link / binding, USB, telemetry | Not yet exercised |
+| **USB mass storage** | **Confirmed on hardware** — the drive mounts |
+| **A7105 RF chip present and on SPI1** | **Confirmed** — ID reads back `0x5475C52A` |
+| Binding to a receiver, telemetry | Not yet exercised |
 
 Build size — **RAM, not flash, is the binding constraint**:
 
