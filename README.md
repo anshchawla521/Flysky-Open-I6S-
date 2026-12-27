@@ -325,11 +325,16 @@ continuity test from that button's own contacts back to a pad or connector pin.
 Solder there rather than to the MCU leg — the leg is a 0.5 mm pitch LQFP100 pin
 and there is no reason to risk it.
 
-**Not the pads silkscreened `TX` and `RX`.** They look like the obvious place
-for a serial receiver and they are the wrong one: they probe to **PF9/PF10**,
-the trainer port, which on an STM32F072 has no USART function at all — only
-`TIM15_CH1`/`TIM15_CH2`. They are FlySky's own bit-banged update line. `PINMAP.md`
-has the measurement and the datasheet tables.
+**The pads silkscreened `TX` and `RX` are a better home for this, and this
+build does not use them yet.** They were counted on the package to **pins 93
+and 92 — `PB7` and `PB6`**, which are `USART1_RX` and `USART1_TX` at AF0. So
+the same USART this build already uses for CRSF is available there in full
+duplex, on a labelled pad, **without giving up a rear button**, and it would
+leave PA9/PA10 free for the mask-ROM bootloader. That change is not implemented
+and should not be attempted before the pads are checked electrically — CRSF
+runs at 420 kbaud and an ESD capacitor on an update pad would ruin it while
+still passing a continuity test. `PINMAP.md` has the measurement, the datasheet
+tables and a sketch of the `hal.h` change.
 
 **Then, in the radio:** Model Setup → **External** module → type **CRSF**
 (`MODULE_TYPE_CROSSFIRE` sits under the external-module switch, not the

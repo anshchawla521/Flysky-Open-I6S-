@@ -288,6 +288,11 @@ separate question this document cannot answer.
 
 ### PB6 and PB7: an antiphase pair, purpose still unnamed
 
+> **Resolved later the same day.** PB6 and PB7 are the `TX`/`RX` firmware-update
+> pads -- see *"MEASURED: the TX pad is pin 93 = PB7"* below. The guess at a
+> two-colour indicator in this section was wrong; the section is kept because
+> the disassembly of what the stock firmware does with the pins still stands.
+
 These two were the remaining unknowns. Disassembling the stock dump settles what
 the firmware *does* with them, though not what they are wired to.
 
@@ -344,7 +349,12 @@ pad carrying the trainer signal is not a UART pad however it is labelled. The
 board silkscreens `PPM` at connector **J15**, next to `OUTUSB`, `DP` and
 `USB_DN` — trainer PPM and the USB data pair share that connector.
 
-### The two UART pads the firmware defines but does not use
+### Two further UART-capable pins the firmware defines but does not use
+
+> **These are not the `TX`/`RX` pads.** That was the guess when this section was
+> written; the pads were later counted to pins 92/93 and are PB6/PB7. PC10 and
+> PC11 remain genuinely idle and UART-capable, so the table is kept, but it
+> describes spare pins, not the labelled pads.
 
 Both are declared in `hal.h` for features that are **switched off in this
 build**, so both pins are idle:
@@ -353,11 +363,6 @@ build**, so both pins are idle:
 | --- | --- | --- | --- | --- |
 | TX | **PC10** | USART3_TX, AF1 | `AUX3_SERIAL` — DFPlayer audio | **no** (`DFPLAYER` absent) |
 | RX | **PC11** | USART4_RX, AF0 | `AUX4_SERIAL` — FlySky digital gimbals | **no** (`FLYSKY_GIMBAL` absent) |
-
-A pad pair silkscreened `TX` / `RX` is most likely these two. **Confirm with a
-meter before trusting it** — `hal.h` describes what the MCU *can* do, not what
-this board routes, and that distinction has already cost this project two
-commits (see the I2C2 note).
 
 Note they are two *different* USARTs, one TX-only and one RX-only, not a single
 full-duplex port. Using them as a pair means enabling USART3 and USART4
@@ -381,8 +386,8 @@ swap and the mapping is not stated.
 
 | Pin | Why it is free | Caveat |
 | --- | --- | --- |
-| PC10, PC11 | `DFPLAYER` and `FLYSKY_GIMBAL` both off | likely the `TX`/`RX` pads |
-| PB6, PB7 | never referenced for `PCBI6S` | **USART1 alternate (AF0)** — but stock drove them as an antiphase pair, so something is attached |
+| PC10, PC11 | `DFPLAYER` and `FLYSKY_GIMBAL` both off | USART3_TX and USART4_RX — two different USARTs, not a pair. No known pad |
+| PB6, PB7 | never referenced for `PCBI6S` | **USART1_TX / USART1_RX at AF0** — and these are the `TX`/`RX` update pads, pins 92/93. The best home for CRSF |
 | PC1–PC5 | never referenced | ADC_IN11–15, free analogue channels |
 | PC6–PC8, PD12–PD15 | i6X key matrix; `keysInit()` returns before it under `#if defined(PCBI6S)` | not scanned at all on this board |
 
@@ -391,55 +396,98 @@ settles it by toggling the MCU's internal pull and watching whether the pin
 follows.
 
 
-## The TX/RX pads probe to pins 9-11, which makes them the trainer pins (2026-12-27)
+## MEASURED: the TX pad is pin 93 = PB7 = USART1_RX (2026-12-27)
 
-An earlier section of this file argued that the `TX`/`RX` pads had to be
-PA9/PA10, because those are the only UART the mask-ROM bootloader speaks on.
-**The reasoning was sound; the premise was not, and a measurement overrides
-it.** Following the `TX` pad with a continuity meter lands it on the chip edge
-that begins at the pin-1 dot, about the **ninth to eleventh pin along**.
+Counted on the package by hand against a full pinout drawing. **The `TX` pad is
+LQFP100 pin 93, which is `PB7`.**
 
-From the STM32F072xB datasheet (DS9826 Rev 6 -- Figure 5, *LQFP100 package
-pinout*, and Table 14, *pin definitions*), those three pins are:
+This file guessed these pads wrong three times before the count -- PC10/PC11,
+then PA9/PA10, then PF9/PF10 -- each time by reasoning from what *ought* to be
+true rather than from a measurement. Every one of those arguments was
+internally consistent, and all three were wrong. The superseded sections have
+been corrected in place where they were misleading; the pins are PB6/PB7.
 
-| LQFP100 pin | Name | This firmware |
+From DS9826 Rev 6, Table 16, *Alternate functions selected through GPIOB_AFR
+registers for port B*, verbatim:
+
+| Pin | AF0 | AF1 | AF2 | AF3 | AF4 |
+| --- | --- | --- | --- | --- | --- |
+| PB6 | **USART1_TX** | I2C1_SCL | TIM16_CH1N | TSC_G5_IO3 | - |
+| PB7 | **USART1_RX** | I2C1_SDA | TIM17_CH1N | TSC_G5_IO4 | USART4_CTS |
+
+So the pad silkscreened `TX` lands on the MCU's **receive** pin. That is
+consistent, not contradictory: the pads are labelled from the point of view of
+the cable you plug in, so the programmer's TX goes to the radio's RX. It
+follows that:
+
+> **`TX` pad = pin 93 = PB7 = USART1_RX**
+> **`RX` pad = pin 92 = PB6 = USART1_TX** -- expected by adjacency, **not yet
+> confirmed**. Check pin 92 before relying on it.
+
+### This closes the "antiphase pair" question above
+
+The section *"PB6 and PB7: an antiphase pair, purpose still unnamed"* earlier in
+this file recorded that the stock firmware drives both as GPIO outputs, started
+in antiphase and toggled slowly, and speculated about a two-colour indicator.
+That speculation was unnecessary and is now withdrawn: **PB6 and PB7 are the
+firmware-update pads.** Whatever the stock code does on them belongs to
+FlySky's own updater and handshake, not to an indicator.
+
+It also explains why the radio is completely unaffected when this port leaves
+both pins alone: nothing on the board depends on them.
+
+### There is a free hardware UART after all
+
+The prediction that pads labelled `TX`/`RX` must be a real serial port was
+right, and the earlier conclusion in this file that "there is no free hardware
+UART" was wrong. **USART1 is available on PB6/PB7 at AF0, in full duplex, and
+this firmware claims neither pin.**
+
+That is worth more than it first appears, because it unpicks the compromise
+documented in the README:
+
+| | Today | With USART1 moved to PB6/PB7 |
 | --- | --- | --- |
-| 9 | `PC15-OSC32_OUT` | not configured |
-| 10 | **PF9** | `TRAINER_IN` |
-| 11 | **PF10** | `TRAINER_OUT`, also `EXTMODULE_TX` (TIM15_CH2, AF0) |
+| CRSF signal | PA9, half duplex, one wire | PB6 + PB7, full duplex |
+| Cost | rear button `SF` is disabled | **no button lost** |
+| Where you solder | a button contact, found by continuity | a labelled pad |
+| PA9/PA10 afterwards | consumed by CRSF | **free** -- and they are the ROM bootloader's UART |
 
-Two of the three candidates are precisely the trainer pins, and the pads were
-traced to the trainer port independently of the pin count. Those are two
-unrelated observations agreeing, so:
+The last row is the one that matters most. Moving CRSF off PA9/PA10 leaves the
+mask-ROM bootloader's own UART unoccupied, so the radio keeps a cheap recovery
+path (USB-TTL adapter, `BOOT0` high at reset) *and* gains ELRS, instead of
+trading one for the other.
 
-> **`TX` pad = PF10 (pin 11); `RX` pad = PF9 (pin 10).**
+#### Sketch of the change
 
-### These pads are not a UART, and cannot be made into one
+`hal.h` already selects the telemetry pins with `#if defined(CRSF_PIN_SWD)` /
+`CRSF_PIN_PA10`. A third branch would follow the same shape. Note that
+`TELEMETRY_GPIO` and `TELEMETRY_RCC_AHB1Periph` are currently hard-wired to
+port A and would have to move with it, and that the alternate function number
+differs -- PA9/PA10 are AF1, **PB6/PB7 are AF0**:
 
-Table 20, *Alternate functions available on port F*, gives the complete list of
-alternate functions these pins have:
+    #define TELEMETRY_RCC_AHB1Periph  (RCC_AHBPeriph_GPIOB | RCC_AHBPeriph_DMA1)
+    #define TELEMETRY_GPIO            GPIOB
+    #define TELEMETRY_TX_GPIO_PIN     GPIO_Pin_6      // PB6, USART1_TX
+    #define TELEMETRY_RX_GPIO         GPIOB
+    #define TELEMETRY_RX_GPIO_PIN     GPIO_Pin_7      // PB7, USART1_RX
+    #define TELEMETRY_TX_GPIO_AF      GPIO_AF_0
+    #define TELEMETRY_RX_GPIO_AF      GPIO_AF_0
 
-| Pin | Alternate functions -- the entire list |
-| --- | --- |
-| PF9 | `TIM15_CH1` |
-| PF10 | `TIM15_CH2` |
+The USART and both DMA channels are unchanged, because it is still USART1.
+`keys_driver.cpp` would no longer need its `if (pin == GPIO_Pin_9) pressed =
+false;` special case.
 
-No USART. No I2C. No SPI. Port F on this part is nearly bare, and no remapping
-will conjure a serial peripheral onto it. **There is no free hardware UART on
-the trainer pads.**
+**Not implemented, and not safe to implement blind.** Two things must be
+checked first:
 
-That is the answer to the reasonable expectation that pads labelled `TX`/`RX`
-must be a spare serial port kept for firmware updates. They *are* used for
-updates, but the stock updater must **bit-bang** the line in software, or time
-its edges with TIM15, driven by a bootloader of FlySky's own sitting in
-application flash. That matches how FlySky updates the i6/i6X/i6S in general:
-over the trainer/DSC port with their proprietary tool, never through ST's
-bootloader.
-
-**And this build erased it.** The OpenI6X image is 125,688 bytes written from
-`0x08000000`, so whatever FlySky kept in low flash is gone. Restoring from
-`backup/` brings it back; until then that update path does not exist on this
-radio.
+1. **Confirm the `RX` pad is pin 92.** One wrong pin here is a dead link that
+   looks like a software fault.
+2. **Measure the pads electrically.** CRSF runs at 420 kbaud. A series resistor
+   or an ESD capacitor on an update pad is perfectly normal and would ruin that
+   while leaving the pin looking "free" on a DC continuity test.
+   `tools/12-pin-probe.ps1` was written for exactly this and distinguishes a
+   clean pin from a capacitive one; it has not been run yet.
 
 ### What the ROM bootloader actually offers
 
@@ -481,31 +529,23 @@ would need no firmware support whatsoever.
 Whether any of the three reaches a pad, via or test point is **not yet
 measured**.
 
-### A pin count is not evidence -- use `tools/13-pad-identify.ps1`
+### The pin count, and the tool that would have avoided three wrong guesses
 
-The identification above rests on a count made through a magnifier across a
-0.5 mm pitch, and this board carries the chip with its marking rotated 180
-degrees, which makes a phrase like "the right-hand side" ambiguous. The full
-edge map, so the count can be repeated properly:
+For the record, the edge map the count was made against. Numbering runs
+counter-clockwise from the pin-1 dot, viewed from the top:
 
-| Edge, starting at the pin-1 dot | Pins | Contents in order |
+| Edge from the dot | Pins | Contents in order |
 | --- | --- | --- |
-| first | 1-25 | PE2, PE3, PE4, PE5, PE6, VBAT, PC13, PC14, PC15, **PF9**, **PF10**, PF0, PF1, NRST, PC0, PC1, PC2, PC3, PF2, VSSA, VDDA, PF3, PA0, PA1, PA2 |
+| first | 1-25 | PE2, PE3, PE4, PE5, PE6, VBAT, PC13, PC14, PC15, PF9, PF10, PF0, PF1, NRST, PC0, PC1, PC2, PC3, PF2, VSSA, VDDA, PF3, PA0, PA1, PA2 |
 | second | 26-50 | PA3, VSS, VDD, PA4, PA5, PA6, PA7, PC4, PC5, PB0, PB1, PB2, PE7-PE15, PB10, PB11, VSS, VDD |
 | third | 51-75 | PB12-PB15, PD8-PD15, PC6, PC7, PC8, PC9, PA8, PA9, PA10, PA11, PA12, PA13, PF6, VSS, VDDIO2 |
-| fourth | 76-100 | PA14, PA15, PC10, PC11, PC12, PD0-PD7, PB3, PB4, PB5, PB6, PB7, BOOT0, PB8, PB9, PE0, PE1, VSS, VDD |
+| fourth | 76-100 | PA14, PA15, PC10, PC11, PC12, PD0-PD7, PB3, PB4, PB5, **PB6**, **PB7**, **BOOT0**, PB8, PB9, PE0, PE1, VSS, VDD |
 
-Numbering runs counter-clockwise viewed from the top, as Figure 5 shows.
-
-If the count was instead nine to eleven pins down the **third** edge, the answer
-would be PA8, PC9, PC8 -- with PA9 and PA10 two places away, eighth and seventh
-from that edge's high-numbered end. The trainer-port trace argues against that
-reading, but the photograph alone does not exclude it.
-
-`tools/13-pad-identify.ps1` settles the question without counting anything. It
-sets every candidate pin to input with its internal pull-up, then reports which
-one is dragged low when the pad is tied to ground through about 1k. Nothing is
-driven, so nothing can be fought. Run it before soldering to these pads.
+`tools/13-pad-identify.ps1` answers the same question electrically, with no
+counting: it sets every candidate pin to input with its internal pull-up and
+reports which one is dragged low when the pad is tied to ground through 1k.
+Worth running anyway to confirm pin 92, and to check the pads are not a shared
+net.
 
 ### Why the software jump to DFU does not work as it stands
 
