@@ -330,13 +330,16 @@ build does not use them yet.** They were counted on the package to **pins 93
 and 92 — `PB7` and `PB6`**, which are `USART1_RX` and `USART1_TX` at AF0. So
 the same USART this build already uses for CRSF is available there in full
 duplex, on a labelled pad, **without giving up a rear button**, and it would
-leave PA9/PA10 free for the mask-ROM bootloader. **The option exists now** — build with `-DCRSF_PIN_SWD=OFF -DCRSF_PIN_PB67=YES`
+leave PA9/PA10 free for the mask-ROM bootloader. Both pins were counted on the
+package, so neither is a guess.
+
+**The option exists now** — build with `-DCRSF_PIN_SWD=OFF -DCRSF_PIN_PB67=YES`
 and CRSF moves to PB6/PB7 in full duplex, 1.6 kB smaller than the half-duplex
 PA9 build, with both rear buttons left working. It is **built and verified at
-the source level only; nothing has been tested on hardware.** Do not wire a
-receiver before checking two things: that the `RX` pad really is pin 92, and
-that the pads are electrically clean — CRSF runs at 420 kbaud and an ESD
-capacitor on an update pad would ruin it while still passing a continuity test.
+the source level only; nothing has been tested on hardware.** Before wiring a
+receiver, check that the pads are electrically clean — CRSF runs at 420 kbaud
+and an ESD capacitor on an update pad would ruin it while still passing a
+continuity test.
 
 Note the wiring is **label to label**, not crossed: the pads are named from the
 cable's point of view, so the receiver's `TX` goes to the pad marked `TX`.

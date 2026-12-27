@@ -319,7 +319,9 @@ void AFHDS2A_callback();
 // RX. Wiring is therefore label-to-label, not crossed over.
 //
 // CRSF_FULLDUPLEX is implied by the CMake option -- see radio/src/CMakeLists.txt.
-// Pin 92 is inferred from adjacency and has NOT been confirmed with a meter.
+// Both pads were counted on the package: TX = pin 93 = PB7, RX = pin 92 = PB6.
+// Neither is an inference. What is still unmeasured is whether the pads carry
+// a series resistor or ESD capacitance, which would matter at 420 kbaud.
 //
 // The RCC terms below feed RCC_AHB1_LIST, which boardInit() hands to
 // RCC_AHBPeriphClockCmd. Naming GPIOB here is correct but NOT load-bearing:

@@ -421,8 +421,8 @@ the cable you plug in, so the programmer's TX goes to the radio's RX. It
 follows that:
 
 > **`TX` pad = pin 93 = PB7 = USART1_RX**
-> **`RX` pad = pin 92 = PB6 = USART1_TX** -- expected by adjacency, **not yet
-> confirmed**. Check pin 92 before relying on it.
+> **`RX` pad = pin 92 = PB6 = USART1_TX** -- counted on the package as well,
+> so both pads are measured rather than inferred.
 
 ### This closes the "antiphase pair" question above
 
@@ -516,16 +516,18 @@ PA9 + PA10. The `CRSF_PIN_PB67` test therefore has to come **first** in that
 `#if` chain, or enabling the option would silently kill `SE` and `SF` -- the
 exact thing it exists to prevent.
 
-**Still untested on hardware.** Two things must be checked before wiring a
-receiver:
+**Still untested on hardware.** Both pin assignments are now confirmed by
+count -- pin 93 = PB7 and pin 92 = PB6 -- so what is left is electrical, not
+positional:
 
-1. **Confirm the `RX` pad is pin 92.** One wrong pin here is a dead link that
-   looks like a software fault.
-2. **Measure the pads electrically.** CRSF runs at 420 kbaud. A series resistor
-   or an ESD capacitor on an update pad is perfectly normal and would ruin that
-   while leaving the pin looking "free" on a DC continuity test.
+1. **Measure the pads.** CRSF runs at 420 kbaud. A series resistor or an ESD
+   capacitor on an update pad is perfectly normal and would ruin that while
+   leaving the pin looking "free" on a DC continuity test.
    `tools/12-pin-probe.ps1` was written for exactly this and distinguishes a
    clean pin from a capacitive one; it has not been run yet.
+2. **Flash and check the rear buttons before wiring a receiver.** `SE` and `SF`
+   working under `CRSF_PIN_PB67` is the cheap proof that the `#if` ordering in
+   `keys_driver.cpp` came out right.
 
 Wiring, once both are confirmed: because the pads are labelled from the cable's
 point of view, the receiver connects **label to label** -- its `TX` to the pad
@@ -588,8 +590,9 @@ counter-clockwise from the pin-1 dot, viewed from the top:
 `tools/13-pad-identify.ps1` answers the same question electrically, with no
 counting: it sets every candidate pin to input with its internal pull-up and
 reports which one is dragged low when the pad is tied to ground through 1k.
-Worth running anyway to confirm pin 92, and to check the pads are not a shared
-net.
+Both pads have since been counted -- 93 and 92 -- so the script is no longer
+needed to identify them. It is still worth a run to check neither pad is a
+shared net.
 
 ### Why the software jump to DFU does not work as it stands
 
