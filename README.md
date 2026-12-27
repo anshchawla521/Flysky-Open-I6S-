@@ -136,6 +136,80 @@ If you need RAM, the best single lever is `MAX_TELEMETRY_SENSORS` in
 
 ---
 
+## What does not work
+
+Nothing here is a bug report — these are deliberate consequences of a 128 KiB /
+16 KiB Cortex-M0 with no SD card. The build currently sits at **95% of flash and
+94% of RAM (916 bytes free)**, so the list is as much about what there is no room
+for as what is unsupported.
+
+### Absent because the hardware has no SD card
+
+The i6S has no card slot at all, and `SDCARD` is not compiled. Everything OpenTX
+normally keeps on the card is therefore gone:
+
+- **No Lua scripting** (`LUA`, `LUA_COMPILER` off) — no scripts, no custom
+  telemetry screens, no one-time wizards.
+- **No voice or sound files** (`AUDIO`, `VOICE` off). Alerts are buzzer tones
+  only, through the PA8 piezo. There is no speech, no WAV playback, no custom
+  sound packs.
+- **No logging.** Flight logs, telemetry logs and debug traces have nowhere to go.
+- **No model images, no splash customisation beyond the compiled-in default.**
+- **No firmware update from a card** — flashing is ST-Link or the radio's own
+  USB/DFU bootloader entry.
+
+### Disabled in this build to fit
+
+| Feature | Why |
+|---|---|
+| `GVARS` — global variables | flash |
+| `HELI` — swashplate mixer | flash; use mixers directly |
+| `MULTIMODULE` | no such hardware fitted |
+| `XJT`, `DSM2`, `R9M` | not applicable to an A7105 radio |
+| `SBUS_TRAINER` | flash |
+| `DFPLAYER` | no such hardware fitted |
+| `VIRTUAL_INPUTS` | flash; mixers are the route instead |
+| `TEMPLATES` | flash |
+| `USB_SERIAL` | the USB interface is joystick + mass storage |
+| Companion / simulator | `DISABLE_COMPANION=YES`; desktop tooling is not built |
+
+`FLIGHT_MODES`, `CROSSFIRE`, `VARIO`, `CURVES`, `BATTGRAPH`, `THRTRACE`,
+`PCBI6X_INAV` and the ELRS configuration tool **are** compiled in.
+
+### Constrained rather than absent
+
+- **Telemetry sensors are capped at `MAX_TELEMETRY_SENSORS = 32`**, and each
+  costs about 40 bytes of RAM. With 916 bytes free this is the single largest
+  reclaimable block: cutting it to 12 frees roughly 800 bytes. Not yet done.
+- **Headroom for new features is essentially nil.** 5,384 bytes of flash and 916
+  of RAM. Enabling any sizeable option above means disabling another.
+- **`CRSF_PIN_SWD` must stay `OFF`.** With it on, USART2 moves to PA14/PA15 —
+  PA14 is SWCLK, needed for recovery, and PA15 is the touch panel reset. CRSF
+  telemetry runs on USART1 (PA9/PA10) instead.
+
+### Untested on this board
+
+Verified working: backup and restore, flashing, touch, USB mass storage, the
+A7105, binding and returning telemetry. Not yet exercised here:
+
+- **USB joystick mode** — the descriptor is present (`FS-i6S Joystick`) and the
+  mode is offered, but it has not been tried against a PC.
+- **The external module / trainer output on PF10**, and the trainer input on
+  PF9. The pins and TIM15 setup are there; whether a jack is fitted on this
+  shell is unknown.
+- **Range-check mode**, and failsafe behaviour under a deliberate link loss.
+- **Long-term EEPROM behaviour.** The settings EEPROM is a real 24Cxx on I2C2 and
+  reads and writes fine, but no endurance or corruption testing has been done.
+
+### Known unknowns in the hardware map
+
+- **PB6 and PB7.** Stock drives them as an antiphase output pair, toggled slowly
+  (see `PINMAP.md`). The physical part is not identified. The port leaves both
+  alone and nothing is visibly missing.
+- Earlier drafts of `PINMAP.md` claimed four analog inputs were unused by the
+  port. **That was wrong** — all eleven ADC channels are used; those four are
+  switches SwA/SwB/SwD and the VrB knob. Corrected in `PINMAP.md`.
+
 ## Before you start
 
 1. **Check the board label.** This fork is built and documented for

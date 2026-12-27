@@ -226,3 +226,104 @@ are inherited from the i6X and partly disabled for the i6S.
 4. **PB6** — the port's `I6S_LED_TEST` option drives PB6 as a "power button
    LEDs test", but its README attributes the glowing LEDs to PD10/PD11. PB6 may
    be a third LED or something else entirely. Untested.
+
+## Corrections and additions (2026-12-27)
+
+### The analog inputs are NOT four-unused-plus-seven-used
+
+An earlier version of this document said the stock firmware read four analog
+inputs that the port ignores (PA4, PA5, PA7, PB1). **That was wrong.** It came
+from reading only the `ADC_GPIO_PIN_*` / `ADC_CHANNEL_*` defines in `hal.h`,
+which name sticks, pots and battery. The flysky ADC driver does not use those
+defines at all: `adc_driver.cpp` configures the pins as raw bitmasks and selects
+channels as an explicit list, and its own comments spell it out:
+
+    // set up analog inputs ADC0...ADC7(PA0...PA7)
+    // set up analog inputs ADC8, ADC9(PB0, PB1)
+    // battery voltage is on PC0(ADC10)
+
+All eleven channels are scanned, and DMA writes `NUM_ANALOGS` (11) values. The
+four "unused" pins are the four switches and the second knob:
+
+| ADC ch | Pin  | `adcValues[]` | Function              | Confidence |
+|--------|------|---------------|-----------------------|------------|
+| 0      | PA0  | `[0]`         | Stick 1               | ✅ |
+| 1      | PA1  | `[1]`         | Stick 2               | ✅ |
+| 2      | PA2  | `[2]`         | Stick 3               | ✅ |
+| 3      | PA3  | `[3]`         | Stick 4               | ✅ |
+| 4      | PA4  | `[4]`         | **Switch SwA**        | ✅ |
+| 5      | PA5  | `[5]`         | **Switch SwB**        | ✅ |
+| 6      | PA6  | `[6]`         | Knob POT1 (VrA)       | ✅ |
+| 7      | PA7  | `[7]`         | **Knob POT2 (VrB)**   | ✅ |
+| 8      | PB0  | `[8]`         | **Switch SwC**        | ✅ |
+| 9      | PB1  | `[9]`         | **Switch SwD**        | ✅ |
+| 10     | PC0  | `[10]`        | Battery voltage       | ✅ |
+
+The switches are read as analog because each is a resistor ladder giving three
+voltage bands; `switchState()` in `keys_driver.cpp` thresholds them against
+`KEY_ADC_VAL_1` / `KEY_ADC_VAL_2`. Its index arithmetic confirms the layout:
+SwA and SwB are `[4]` and `[5]`, then it adds 2 to "skip the 2 pots" so SwC and
+SwD land on `[8]` and `[9]`.
+
+**Stale define, harmless:** `hal.h` declares `ADC_GPIO_PIN_POT2 = GPIO_Pin_0
+// PB.00` and `ADC_CHANNEL_POT2 = ADC_Channel_8`, which contradicts the table
+above (PB0 is SwC; POT2 is PA7). Those defines are vestigial from the non-S i6X
+and are referenced only by `targets/common/arm/stm32/adc_driver.cpp`, the
+generic SQR-based driver for larger STM32s, which this build does not compile.
+`ADC_GPIO_PIN_POT2` is referenced by no `.cpp` at all. Do not trust them; trust
+the enum order in `board.h` and the bitmasks in the flysky driver.
+
+### PF10 identified, plus the rest of port F
+
+| Pin   | Function                                   | Evidence | Confidence |
+|-------|--------------------------------------------|----------|------------|
+| PF2   | Bind button                                 | `KEYS_BIND_GPIO`/`KEYS_BIND_PIN` | ✓ |
+| PF3   | LCD backlight                               | `BACKLIGHT_STD_GPIO_PIN`, and stock drives it | ✅ |
+| PF9   | Trainer input                               | `TRAINER_IN_GPIO_PIN` | ✓ |
+| PF10  | **External module PPM out / trainer out**   | `EXTMODULE_TX_GPIO_PIN`, `TRAINER_OUT_GPIO_PIN`, TIM15_CH2, `AF0` | ✓ |
+
+PF10 was the pin listed as unknown. It is the external-module / trainer output,
+driven by TIM15 channel 2. Whether a physical jack is fitted on this shell is a
+separate question this document cannot answer.
+
+### PB6 and PB7: an antiphase pair, purpose still unnamed
+
+These two were the remaining unknowns. Disassembling the stock dump settles what
+the firmware *does* with them, though not what they are wired to.
+
+Under stock, `GPIOB_MODER = 0x40a5554f` makes both **outputs**, and the ODR
+snapshot `0x8398` caught PB7 high with PB6 low. Two routines in the stock image
+explain that:
+
+An initialiser configures both pins, then drives them apart:
+
+    ldr  r4, =0x48000400        ; GPIOB
+    movs r2, #9 / movs r1, #6   ; configure pin 6
+    movs r2, #9 / movs r1, #7   ; configure pin 7
+    ldr  r1, [r4, #24]          ; BSRR
+    orrs r1, #64                ; set   PB6 high
+    ldr  r0, =0x48000420
+    ldrh r1, [r0, #8]           ; BRR
+    orrs r1, #128               ; reset PB7 low
+
+and another, behind a counter guard, flips both on each call:
+
+    ldrh r1, [r0, #20]          ; ODR
+    eors r1, #64                ; TOGGLE PB6
+    ldrh r1, [r0, #20]
+    eors r1, #128               ; TOGGLE PB7
+
+So: **a pair of GPIO outputs, started in antiphase and toggled together at a
+slow, guarded rate, which keeps them permanently in antiphase.** That pattern
+fits a two-colour or two-element indicator alternating, and the slow guarded
+rate argues against a charge pump, which would need continuous fast switching.
+**This is where the evidence stops — the physical part is not identified**, and
+guessing it from the waveform alone would be exactly the mistake this project
+already made once with the touch bus.
+
+What can be said with confidence is that **the port drives neither pin and
+nothing is visibly missing**: touch, display, USB, RF, binding and telemetry all
+verified working with PB6/PB7 left alone. If something is wired there, it is not
+required for the radio to function. A look at the board around those pads would
+settle it in seconds, which is the sensible next step rather than more
+disassembly.
