@@ -76,6 +76,18 @@ off, telemetry uses USART1 on PA9/PA10 instead.
   linker flag as `-T${...}` unquoted, so a path like `Claude Projects` arrives
   truncated at the space (`cannot open linker script file .../Claude`). The fix
   is to quote it in `radio/src/CMakeLists.txt`; `tools/build-i6s.sh` applies it.
+- **`option(X ... YES)` plus `if(X STREQUAL YES)` is a trap, and the flysky
+  target contains one.** `option()` normalises a `YES` default to the string
+  `ON`, so the `STREQUAL YES` test is FALSE and the define is silently dropped
+  unless the builder passes `-DX=YES` by hand. This disabled `USB_MSD` in a
+  local build: the USB menu offers Mass Storage unconditionally on the i6S, so
+  choosing it set no mode and the menu simply reopened, with no error anywhere.
+  `USB_MSD` was the only option in that file defaulting to `YES`, hence the only
+  one affected; it now tests truthiness. When a feature is mysteriously absent,
+  check the define reached the compiler before reading any C code:
+
+      grep -o "\-DUSB_MSD" build/radio/src/CMakeFiles/firmware.dir/flags.make
+
 - **CMake caches absolute paths.** Moving the build tree requires reconfiguring
   from scratch, not just re-running `make`.
 - `cmake_policy(SET CMP0023 OLD)` is rejected by CMake 4.x and is patched out.

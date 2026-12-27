@@ -113,7 +113,13 @@ set(TARGET_SRC
   )
 endif()
 
-if(USB_MSD STREQUAL YES)
+# NOTE: truthiness, not STREQUAL YES. option() normalises its default of YES to
+# the string ON, so "ON STREQUAL YES" is FALSE and -DUSB_MSD was never added
+# unless the builder happened to pass -DUSB_MSD=YES by hand. The USB menu offers
+# Mass Storage unconditionally on the i6S, so without the define, choosing it
+# set no mode and the menu simply reopened. USB_MSD is the only option here
+# whose default is YES, so it is the only one this pattern broke.
+if(USB_MSD)
   add_definitions(-DUSB_MSD)
 endif()
 

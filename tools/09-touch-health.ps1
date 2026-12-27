@@ -42,16 +42,18 @@ $log   = Join-Path $outDir "touchhealth-$stamp.log"
 
 Assert-StLinkPresent
 
-# addresses from `arm-none-eabi-nm firmware.elf` for this exact build
+# Addresses from `arm-none-eabi-nm firmware.elf`. THESE MOVE ON EVERY REBUILD --
+# re-read them after changing the firmware, or this reads unrelated memory and
+# reports nonsense. Current values are for the USB_MSD build.
 $SYM = [ordered]@{
-    'warmup'        = @(0x20000D3A, 1)
-    'fails'         = @(0x20000D38, 1)
-    'backoff'       = @(0x20000D39, 1)
-    'active'        = @(0x20000D36, 1)
-    'maxFingers'    = @(0x20000D35, 1)
-    'releaseCount'  = @(0x20000D37, 1)
-    'heldTicks'     = @(0x20000D34, 1)
-    'touchKeyBits'  = @(0x2000129C, 4)
+    'warmup'       = @(0x20000D3A, 1)
+    'fails'        = @(0x20000D38, 1)
+    'backoff'      = @(0x20000D39, 1)
+    'active'       = @(0x20000D36, 1)
+    'maxFingers'   = @(0x20000D35, 1)
+    'releaseCount' = @(0x20000D37, 1)
+    'heldTicks'    = @(0x20000D34, 1)
+    'touchKeyBits' = @(0x2000129C, 4)
     'touchTrimBits' = @(0x20001290, 4)
 }
 
