@@ -470,6 +470,34 @@ way to back it up first.
 
 ## Flashing with an ST-Link
 
+### Prebuilt images
+
+If you only want to flash, the
+[Releases](https://github.com/anshchawla521/Flysky-Open-I6S-/releases) page
+carries ready-built images, so you do not need a build environment. The latest
+is **v1.0.1-v30**, with two:
+
+| Image | Size | CRSF/ELRS pin | Rear buttons |
+| --- | --- | --- | --- |
+| **`openi6s-v30.bin`** — start here | 126,236 B | PA9, half duplex | `SF` is consumed |
+| `openi6s-v30-crsf-pb67.bin` | 124,624 B | PB6/PB7, full duplex | both keep working |
+
+The second is the newer `CRSF_PIN_PB67` wiring. It has been flashed and the
+buttons verified, but **no receiver has been connected to those pads yet** — see
+`docs/RELEASE-NOTES-v1.0.1-v30.md`. Take the first unless you intend to help
+test the second.
+
+Verify what you downloaded before flashing it:
+
+```powershell
+certutil -hashfile openi6s-v30.bin SHA256
+```
+
+**Dump your own stock firmware first.** There is no bootloader on this radio and
+no way back without a backup and an ST-Link.
+
+### Wiring
+
 The i6S exposes no test points for the MCU, so the ST-Link is soldered directly
 to the chip.
 
@@ -498,7 +526,9 @@ python -I .\06-decode-probe.py ..\evidence\probe-v30-stock-peripherals.log
 .\09-touch-health.ps1    # is the running firmware talking to the panel?
 .\10-rf-probe.ps1       # is the A7105 RF chip present and responding?
 .\11-link-check.ps1     # did the bind take, and is the link live?
-.\04-restore.ps1         # WRITES: restore the stock dump, then verify
+.\12-pin-probe.ps1      # is a pin actually free on the BOARD, and is it capacitive?
+.\13-pad-identify.ps1   # which MCU pin is this pad bonded to?
+.\04-restore.ps1         # WRITES: restore the stock dump, or any .bin, then verify
 ```
 
 Scripts 07 and 08 drive peripheral and GPIO registers. That state is not
