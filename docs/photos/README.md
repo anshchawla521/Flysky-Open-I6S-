@@ -1,14 +1,11 @@
-# PCB photos
+# Board photographs
 
-For side-by-side comparison of the two board revisions discussed in the
-top-level README.
+The V3.0 photographs now live in `assets/` and are shown in the main README:
 
-Expected files:
+- `assets/v30-mainboard-stm32f072.jpg` — main board, silkscreen `FS_I6S_V3.0` /
+  `2016/03/16`, genuine ST `STM32F072`.
+- `assets/v30-interior-overview.jpg` — whole transmitter interior.
 
-| File | What it shows |
-|---|---|
-| `v30-genuine-stm32.jpg` | This project's board: **V3.0**, dated 2016/03/16, genuine STMicro STM32F072 |
-| `v32-apm32.jpg` | The reference port's board: **V3.2**, dated 2018/10/15, Geehy APM32F072 |
-
-Close-ups of the MCU marking and of the date/revision silkscreen are the most
-useful, since those are what distinguish the two.
+**Still wanted:** a photograph of a **V3.2 / APM32** board, for comparison. None
+has been contributed, so the revision table in the README is sourced from the
+upstream project's description rather than from a picture taken here.

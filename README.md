@@ -33,6 +33,35 @@ A complete, measured pin map is in **[`PINMAP.md`](PINMAP.md)**, with the
 supporting register dumps in [`HARDWARE.md`](HARDWARE.md) and the raw logs in
 [`evidence/`](evidence/).
 
+### Photographs of this board
+
+Both pictures are of **this project's V3.0 board**. There is no photograph of a
+V3.2 / APM32 board here yet, so nothing below should be read as showing one.
+
+![FS-i6S V3.0 main board with a genuine ST STM32F072](assets/v30-mainboard-stm32f072.jpg)
+
+The silkscreen reads **`FS_I6S_V3.0`** and **`2016/03/16`**, and the MCU carries
+the ST logo over **`STM32F072`** — the combination this fork is built for. Also
+visible: the shielded A7105 RF can with its `ANT1`/`ANT2` pads, the buzzer at top
+right, and the blue ST-Link wires added for this work.
+
+Two details worth pointing out, because both cost time earlier in this project:
+
+- **There are SWD pads, and they are labelled.** `WCLK` and `TRST` are printed
+  on the silkscreen near the left edge. The initial assumption here was that the
+  board had no test points and the ST-Link would have to go directly onto the
+  MCU pins. It does not.
+- **The silkscreen names many of the signals this port had to rediscover** —
+  `LCD-CS`, `LCD-RST`, `LCD-RS`, `LCD-RD`, `LCD-RW`, `BATERY`, `VRA`, `VRB`,
+  `SWC`, `SWD`, `PPM`, `USB_DP`/`USB_DN`, `+VBAT`. Anyone repeating the pin
+  mapping should read the board before reading the firmware.
+
+![FS-i6S V3.0 interior, whole transmitter](assets/v30-interior-overview.jpg)
+
+The wider view shows both gimbals, the switch sub-boards, and the two knob
+daughterboards marked **`FS-I6S-VR-L`** and **`FS-I6S-VR-R`** (dated
+`20160628`) — the VrA and VrB potentiometers that land on PA6 and PA7.
+
 ### What this fork actually changes
 
 1. **ELRS moved off the SWD pins.** Upstream defaults to `CRSF_PIN_SWD=ON`,
