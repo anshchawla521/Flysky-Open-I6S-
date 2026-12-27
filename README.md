@@ -240,6 +240,58 @@ does. (Confirmed on hardware.)
   type is set to **Script** (`TELEMETRY_SCREEN_TYPE_SCRIPT`), which is why it can
   show up while cycling telemetry screens.
 
+### Wiring an ExpressLRS module: which pin?
+
+**In this build the CRSF signal is `PA9`.** One data wire, plus ground, plus
+power for the module. CRSF to a transmitter module is single-wire half-duplex by
+design, so `PA9` alone carries both directions.
+
+That comes from `hal.h` with the flags this firmware is actually built with
+(`CROSSFIRE` on; `CRSF_FULLDUPLEX`, `CRSF_PIN_SWD` and `CRSF_PIN_PA10` all off):
+
+    TELEMETRY_USART        USART1
+    TELEMETRY_TX_GPIO_PIN  GPIO_Pin_9    -> PA9,  AF1
+    TELEMETRY_RX_GPIO_PIN  GPIO_Pin_10   -> PA10, AF1 (full-duplex builds only)
+
+**The catch, and it is a real one: `PA9` is the rear button `SF`.** On the i6S
+those two rear buttons are plain GPIO inputs — `SE` on `PA10`, `SF` on `PA9`.
+Using `PA9` for CRSF means giving up `SF`. The port already knows this and
+disables that button rather than letting a driven pad read as a stuck press:
+
+    #else
+        if (pin == GPIO_Pin_9) pressed = false;  // pad used by Crossfire/ELRS
+
+`SE` on `PA10` keeps working in this configuration.
+
+**Finding the pad:** do not go by a photograph, including the ones in this
+README. `PA9` runs to the `SF` rear button, so the reliable way to locate it is a
+continuity test from that button's own contacts back to a pad or connector pin.
+Solder there rather than to the MCU leg — the leg is a 0.5 mm pitch LQFP100 pin
+and there is no reason to risk it.
+
+**Then, in the radio:** Model Setup → **External** module → type **CRSF**
+(`MODULE_TYPE_CROSSFIRE` sits under the external-module switch, not the
+internal one). The ExpressLRS configurator under Radio Settings → TOOLS becomes
+useful only once that is set.
+
+**The module side** depends on your hardware, so follow ExpressLRS's own
+documentation for it — particularly if you are repurposing a receiver as a
+transmitter, where which pad carries CRSF differs by model. Check your module's
+input voltage before connecting it to anything; the board has a `+VBAT` pad, but
+whether that suits your module is yours to verify.
+
+#### Two alternatives, both needing a rebuild
+
+| Option | Pins | Cost |
+| --- | --- | --- |
+| Default (this build) | `PA9` only | loses rear button `SF` |
+| `CRSF_FULLDUPLEX` | `PA9` + `PA10` | loses **both** rear buttons; better telemetry throughput |
+| `CRSF_PIN_SWD` | `PA14` + `PA15` | keeps both buttons — **but do not** |
+
+`CRSF_PIN_SWD` looks attractive and is a trap on this board. `PA14` is **SWCLK**,
+the recovery path if a flash goes wrong, and `PA15` is the **touch panel reset**.
+This project keeps it `OFF` for exactly those reasons.
+
 ### Will iNav Lite work with INAV 8?
 
 Most likely yes, and for a specific reason: **it matches sensors by label, not by
