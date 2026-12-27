@@ -106,6 +106,7 @@ already said: `I2C = I2C2`, `PB10`/`PB11`, `I2C_ADDRESS_EEPROM = 0xA0`
 | **A7105 RF chip present and on SPI1** | **Confirmed** — ID reads back `0x5475C52A` |
 | **Binding to a receiver** | **Confirmed on hardware** — bind done, RSSI 99 |
 | **Telemetry returning from the receiver** | **Confirmed** — `telemetryStreaming` 99 |
+| **USB joystick mode** | **Confirmed** — enumerates as a generic gamepad |
 
 Build size — **RAM, not flash, is the binding constraint**:
 
@@ -187,13 +188,35 @@ normally keeps on the card is therefore gone:
   PA14 is SWCLK, needed for recovery, and PA15 is the touch panel reset. CRSF
   telemetry runs on USART1 (PA9/PA10) instead.
 
+### The ELRS and iNav tools are not Lua
+
+Worth stating plainly, because the names suggest otherwise: **Lua is disabled in
+this build and neither tool is a script.** Both are compiled-in C.
+
+- **ExpressLRS configuration** (`PCBI6X_ELRS`) is a native port of ExpressLRS's
+  `ELRSV2/V3.lua`, built into the firmware. Upstream puts it this way:
+  "Configurator built-in (no need for LUA)". It is reached from **Model Setup**,
+  at the module whose type is set to **CRSF** — the tool talks CRSF to the
+  module, so a CRSF module must be selected before the entry appears. Internally
+  it runs as a "cTool" (`globalData.cToolRunning`), not a script interpreter.
+  It is only useful with an actual ELRS module wired to the serial pins; see the
+  note about PF9/PF10 below, which is untested on this shell.
+- **iNav Lite** (`PCBI6X_INAV`) is a compile-time telemetry screen, described
+  upstream as the "INAV Lite radar screen". There is no menu toggle: it is in or
+  out at build time, and it is **in** here. Reach it like any telemetry view —
+  **hold the top or bottom strip on the main screen** and cycle the telemetry
+  screens. (Upstream's equivalent on the button-based i6X is "hold DOWN on the
+  main screen".)
+
+Because there is no SD card and no Lua, the usual route of dropping a `.lua`
+into `/SCRIPTS/TELEMETRY/` does not exist and never will on this radio. Anything
+script-shaped has to be compiled in.
+
 ### Untested on this board
 
 Verified working: backup and restore, flashing, touch, USB mass storage, the
 A7105, binding and returning telemetry. Not yet exercised here:
 
-- **USB joystick mode** — the descriptor is present (`FS-i6S Joystick`) and the
-  mode is offered, but it has not been tried against a PC.
 - **The external module / trainer output on PF10**, and the trainer input on
   PF9. The pins and TIM15 setup are there; whether a jack is fitted on this
   shell is unknown.
@@ -321,7 +344,7 @@ anywhere on the screen.
 | Tap the centre (in menus) | Enter / select / edit a value |
 | Double-tap the centre of the main screen | Pop-up: Save settings, Reset, Statistics |
 | Hold the centre (about 0.25 s) | Long Enter: model menu from the main screen |
-| Hold the right strip | Radio settings from the main screen |
+| Hold the right strip | **Radio settings (the "system" menu) from the main screen** |
 | Hold the top or bottom strip on the main screen | Statistics / telemetry screens |
 | Hold a strip in a menu | Key repeat (for fast value changes) |
 
