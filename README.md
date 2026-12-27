@@ -196,8 +196,10 @@ this build and neither tool is a script.** Both are compiled-in C.
 **Both live in a `TOOLS` menu**, built by `menuRadioTools()` in
 `radio_tools.cpp`: open **Radio Settings** (hold the right strip on the main
 screen) and page across to **TOOLS**. The entries are literally "ExpressLRS" and
-"INAV Lite". **To leave either one, tap the left strip** (or swipe left, or touch
-with two fingers) — the normal Back gesture.
+"INAV Lite". **To leave either one, HOLD the left third of the screen** — a
+plain tap is not enough here. The tools consume short events themselves, so the
+ordinary tap-to-go-back does not reach the menu underneath; the longer press
+does. (Confirmed on hardware.)
 
 - **ExpressLRS configuration** (`PCBI6X_ELRS`) is a native port of ExpressLRS's
   `ELRSV2/V3.lua`. Upstream puts it this way: "Configurator built-in (no need for
@@ -383,6 +385,7 @@ anywhere on the screen.
 | Hold the right strip | **Radio settings (the "system" menu) from the main screen** |
 | Hold the top or bottom strip on the main screen | Statistics / telemetry screens |
 | Hold a strip in a menu | Key repeat (for fast value changes) |
+| **Hold the left third** | **Exit the ELRS / iNav Lite tool screens** (a tap will not do it there) |
 
 Screen layout for taps: top and bottom quarters are the Up and Down strips; the
 left third is Back; the right quarter is Right; the area in between is Enter.
