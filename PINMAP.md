@@ -516,18 +516,39 @@ PA9 + PA10. The `CRSF_PIN_PB67` test therefore has to come **first** in that
 `#if` chain, or enabling the option would silently kill `SE` and `SF` -- the
 exact thing it exists to prevent.
 
-**Still untested on hardware.** Both pin assignments are now confirmed by
-count -- pin 93 = PB7 and pin 92 = PB6 -- so what is left is electrical, not
-positional:
+#### Flashed and verified on hardware (2026-12-27)
 
-1. **Measure the pads.** CRSF runs at 420 kbaud. A series resistor or an ESD
-   capacitor on an update pad is perfectly normal and would ruin that while
-   leaving the pin looking "free" on a DC continuity test.
-   `tools/12-pin-probe.ps1` was written for exactly this and distinguishes a
-   clean pin from a capacitive one; it has not been run yet.
-2. **Flash and check the rear buttons before wiring a receiver.** `SE` and `SF`
-   working under `CRSF_PIN_PB67` is the cheap proof that the `#if` ordering in
-   `keys_driver.cpp` came out right.
+Written to the radio and read back: 124,624 bytes, device SHA-256
+`44c35878...2a9cf157`, identical to the built image. Target healthy throughout
+(3.2907 V, device id `0x20016448`, RDP unlocked, `FLASH_WRPR 0xFFFFFFFF`).
+
+**Both rear buttons work**, confirmed three independent ways:
+
+| Evidence | Result |
+| --- | --- |
+| On screen | `SE` and `SF` boxes both respond on the main-screen Inputs page |
+| Raw pins, polled over SWD without halting | 19 clean transitions on `GPIOA->IDR`: PA10 (SE) and PA9 (SF) each 1 -> 0 -> 1, and `0xE000` with both pressed |
+| Firmware switch layer, `switchesPos` at `0x20000410` | `0x9249` = bits 0, 3, 6, 9, **12**, **15** = SA0, SB0, SC0, SD0, **SE0**, **SF0** -- all six switches reporting |
+
+So the `#if` ordering in `keys_driver.cpp` is right: `CRSF_PIN_PB67` does not
+cost a rear button, which was the entire point of the option.
+
+One thing to know if you probe this yourself: `switchesPos` reads **0** until
+the mixer has run once. Straight after a reflash the radio sits in a startup
+state where it is still zero while `g_tmr10ms` is already advancing, which
+looks like a fault and is not one.
+
+**Still untested:** the CRSF link itself. Nothing has been wired to the pads,
+so the option is proven not to break anything, not proven to work. Before a
+receiver goes on:
+
+1. **Measure the pads.** Continuity from pad to pin reads **0 ohms**, so there
+   is no series resistor. That does not rule out a shunt ESD capacitor, which
+   reads open on a resistance range and would still ruin 420 kbaud.
+   `tools/12-pin-probe.ps1` detects it by how fast the pin follows an internal
+   pull-up; it has not been run yet.
+2. **Bind a receiver and check telemetry**, with the external module set to
+   CRSF.
 
 Wiring, once both are confirmed: because the pads are labelled from the cable's
 point of view, the receiver connects **label to label** -- its `TX` to the pad
@@ -586,6 +607,30 @@ counter-clockwise from the pin-1 dot, viewed from the top:
 | second | 26-50 | PA3, VSS, VDD, PA4, PA5, PA6, PA7, PC4, PC5, PB0, PB1, PB2, PE7-PE15, PB10, PB11, VSS, VDD |
 | third | 51-75 | PB12-PB15, PD8-PD15, PC6, PC7, PC8, PC9, PA8, PA9, PA10, PA11, PA12, PA13, PF6, VSS, VDDIO2 |
 | fourth | 76-100 | PA14, PA15, PC10, PC11, PC12, PD0-PD7, PB3, PB4, PB5, **PB6**, **PB7**, **BOOT0**, PB8, PB9, PE0, PE1, VSS, VDD |
+
+#### Testing switches on this build: there is no diagnostics menu
+
+Worth recording, because the obvious route does not exist here. OpenTX's
+keys-and-switches diagnostic page sits behind **`MENU_DIAG_ANAS_KEYS`**, and
+that define is not set in this configuration -- not in `flags.make`, not in any
+header. `radio_diagkeys.cpp` is compiled, but the Debug row on Radio Settings
+-> Hardware that would reach it is `#if`'d out, so nothing navigates there.
+
+Use the **main screen's Inputs page** instead -- the one with the stick and pot
+graphics. `view_main.cpp` has a `PCBI6X` branch that draws all six switch boxes
+at fixed positions:
+
+| | Left column | Right column |
+| --- | --- | --- |
+| row 1 | SA | SC |
+| row 2 | SB | SD |
+| row 3 | **SE** | **SF** |
+
+It is a real test rather than a proxy: `getValue()` for a switch source calls
+`switchState()` directly (`mixer.cpp:343`) instead of reading any cached value,
+so the boxes show the live pin read.
+
+#### Identifying a pad electrically
 
 `tools/13-pad-identify.ps1` answers the same question electrically, with no
 counting: it sets every candidate pin to input with its internal pull-up and

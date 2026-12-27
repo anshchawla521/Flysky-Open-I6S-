@@ -335,11 +335,20 @@ package, so neither is a guess.
 
 **The option exists now** — build with `-DCRSF_PIN_SWD=OFF -DCRSF_PIN_PB67=YES`
 and CRSF moves to PB6/PB7 in full duplex, 1.6 kB smaller than the half-duplex
-PA9 build, with both rear buttons left working. It is **built and verified at
-the source level only; nothing has been tested on hardware.** Before wiring a
-receiver, check that the pads are electrically clean — CRSF runs at 420 kbaud
-and an ESD capacitor on an update pad would ruin it while still passing a
-continuity test.
+PA9 build, with both rear buttons left working. It has been **flashed and verified on the radio**: both rear
+buttons still work, confirmed on screen, by polling PA9/PA10 over SWD, and by
+reading the firmware's own `switchesPos` (`0x9249` — all six switches
+reporting, `SE0` and `SF0` included).
+
+**The CRSF link itself is still untested** — nothing has been wired to the
+pads, so the option is proven not to break anything, not proven to work. Pad to
+pin measures 0 Ω, so there is no series resistor, but a shunt ESD capacitor
+reads open on a meter and would still ruin 420 kbaud. `tools/12-pin-probe.ps1`
+detects that and has not been run.
+
+To test switches on this build, use the **main screen's Inputs page** — `SE` is
+the bottom-left box and `SF` the bottom-right. There is no keys diagnostics
+menu; `MENU_DIAG_ANAS_KEYS` is not defined in this configuration.
 
 Note the wiring is **label to label**, not crossed: the pads are named from the
 cable's point of view, so the receiver's `TX` goes to the pad marked `TX`.
