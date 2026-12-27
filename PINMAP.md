@@ -327,3 +327,66 @@ verified working with PB6/PB7 left alone. If something is wired there, it is not
 required for the radio to function. A look at the board around those pads would
 settle it in seconds, which is the sensible next step rather than more
 disassembly.
+
+## Serial pads, the trainer port, and where ELRS really goes (2026-12-27)
+
+### The trainer port is PPM, not a UART
+
+| Signal | Pin | Peripheral | Built? |
+| --- | --- | --- | --- |
+| `TRAINER_IN` | **PF9** | TIM15 capture, AF0 | yes — `trainer_driver.cpp` is compiled |
+| `TRAINER_OUT` | **PF10** | TIM15_CH2, AF0 | yes (shared with `EXTMODULE_TX`) |
+| `EXTMODULE_PWR` | **PC13** | GPIO | yes |
+
+`init_trainer_ppm()` puts PF10 in AF0 and drives TIM15_CH2; `init_trainer_capture()`
+does the same for PF9. Both are **pulse-width**, not asynchronous serial, so a
+pad carrying the trainer signal is not a UART pad however it is labelled. The
+board silkscreens `PPM` at connector **J15**, next to `OUTUSB`, `DP` and
+`USB_DN` — trainer PPM and the USB data pair share that connector.
+
+### The two UART pads the firmware defines but does not use
+
+Both are declared in `hal.h` for features that are **switched off in this
+build**, so both pins are idle:
+
+| Pad | Pin | Peripheral | Declared for | Compiled? |
+| --- | --- | --- | --- | --- |
+| TX | **PC10** | USART3_TX, AF1 | `AUX3_SERIAL` — DFPlayer audio | **no** (`DFPLAYER` absent) |
+| RX | **PC11** | USART4_RX, AF0 | `AUX4_SERIAL` — FlySky digital gimbals | **no** (`FLYSKY_GIMBAL` absent) |
+
+A pad pair silkscreened `TX` / `RX` is most likely these two. **Confirm with a
+meter before trusting it** — `hal.h` describes what the MCU *can* do, not what
+this board routes, and that distinction has already cost this project two
+commits (see the I2C2 note).
+
+Note they are two *different* USARTs, one TX-only and one RX-only, not a single
+full-duplex port. Using them as a pair means enabling USART3 and USART4
+separately.
+
+### ELRS: there is a labelled pad, no need to tap the button
+
+`hal.h` says so outright, in the i6S telemetry block:
+
+    // i6S: single-wire half-duplex on USART1, wired to the KEY1/KEY2 pad
+    // (PA9 or PA10 with TX/RX swap)
+
+So **PA9 and PA10 come out at the `KEY1` / `KEY2` pads**, and `KEY2` is
+silkscreened on the V3.0 board near the right-hand edge. This supersedes the
+earlier advice in the README to locate PA9 by continuity from the `SF` rear
+button: the button still shares the net, but there is a proper pad. Use a meter
+to establish which of `KEY1` / `KEY2` is PA9, since the port supports a TX/RX
+swap and the mapping is not stated.
+
+### Summary of what is genuinely unused by this build
+
+| Pin | Why it is free | Caveat |
+| --- | --- | --- |
+| PC10, PC11 | `DFPLAYER` and `FLYSKY_GIMBAL` both off | likely the `TX`/`RX` pads |
+| PB6, PB7 | never referenced for `PCBI6S` | **USART1 alternate (AF0)** — but stock drove them as an antiphase pair, so something is attached |
+| PC1–PC5 | never referenced | ADC_IN11–15, free analogue channels |
+| PC6–PC8, PD12–PD15 | i6X key matrix; `keysInit()` returns before it under `#if defined(PCBI6S)` | not scanned at all on this board |
+
+Firmware silence is not evidence a pin is free on the PCB. `tools/12-pin-probe.ps1`
+settles it by toggling the MCU's internal pull and watching whether the pin
+follows.
+
