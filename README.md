@@ -240,6 +240,60 @@ does. (Confirmed on hardware.)
   type is set to **Script** (`TELEMETRY_SCREEN_TYPE_SCRIPT`), which is why it can
   show up while cycling telemetry screens.
 
+### RSSI Model Locator
+
+Under Radio Settings → TOOLS, alongside ExpressLRS and INAV Lite. It beeps
+faster as the signal gets stronger, so you can walk a field and find a downed
+model by ear without watching the screen.
+
+**It is not a Lua script, and it cannot be.** This firmware has no Lua
+interpreter and no SD card — `LUA`, `LUA_COMPILER` and `SDCARD` are all off, and
+there is nowhere to put a `.lua` file even if there were. The behaviour of the
+OpenTX/EdgeTX *Model Locator (by RSSI)* tool is reimplemented in C++ instead, in
+`radio/src/targets/flysky/tools/locator.cpp`.
+
+The cadence is taken from the upstream scripts, which both gate on:
+
+    nextPlayTime = getTime() + delayMillis - signalPercent   -- delayMillis = 100
+
+`getTime()` counts 10 ms ticks, so the gap between beeps is `(100 - RSSI%)`
+ticks — one second apart at 0%, continuous at 100%. The pitch is fixed in both
+scripts; only the **rate** carries information. That is reproduced exactly.
+
+Three deliberate departures, all for field use:
+
+| Upstream | Here | Why |
+| --- | --- | --- |
+| interval reaches 0 at 100% | floor of 60 ms | zero ticks on a piezo is one continuous tone, not a countable beep |
+| plays "telemetry lost" every 8 s with no signal | **silent**, shows `NO SIGNAL` | on a locator a beep with no link is actively misleading — the one thing you are listening for is whether a beep exists at all |
+| no peak hold | peak value, bar marker, `[ENT]` to zero | sweeping for the strongest direction is how the tool is used; holding the peak means not having to watch the screen while turning |
+
+Audio goes through `playTone()` rather than `audioEvent()`. `audioEvent()` is
+gated on `g_eeGeneral.beepMode`, so a radio set to silent would give a mute
+locator — the one situation where silence is useless. Volume still follows
+`g_eeGeneral.beepVolume`, so turn that up before you need it.
+
+**Controls:** `[ENT]` long-press zeroes the peak. Long-press `EXIT` leaves, as
+with the other tools.
+
+**Cost:** 548 bytes of flash, 8 bytes of RAM. The build is now at 96% flash
+(4,836 bytes free) and 94% RAM (908 free).
+
+### Version screen
+
+Radio Settings → VERSION now records what this is derived from:
+
+    FW   : OpenI6S
+    VERS : 2.3.0.3
+    BASE : OpenTX 2.3.0
+    FORK : openi6x
+    DATE : <build date and time>
+
+`BASE` is the upstream OpenTX release the whole tree descends from, taken from
+the top-level `CMakeLists.txt` so it cannot drift from the actual source. `FORK`
+names the intermediate project. OpenI6X is itself a trimmed fork of OpenTX 2.3
+for the STM32F0; this radio is a further port of that.
+
 ### Wiring an ExpressLRS module: which pin?
 
 **In this build the CRSF signal is `PA9`.** One data wire, plus ground, plus

@@ -75,6 +75,8 @@
   const char vers_stamp[]  = 
 "FW" TAB ": " I6_FW_NAME "\036\
 VERS" TAB ": " I6_VERS_STR "\036\
+BASE" TAB ": OpenTX " VERSION "\036\
+FORK" TAB ": openi6x" "\036\
 DATE" TAB ": " DATE " " TIME; 
 #endif
 
