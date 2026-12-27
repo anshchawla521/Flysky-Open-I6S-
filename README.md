@@ -190,6 +190,7 @@ python -I .\06-decode-probe.py ..\evidence\probe-v30-stock-peripherals.log
 .\07-i2c-scan.ps1        # scan I2C2 for devices (EEPROM as positive control)
 .\08-touch-locate.ps1    # locate the touch controller, incl. bit-banged buses
 .\09-touch-health.ps1    # is the running firmware talking to the panel?
+.\10-rf-probe.ps1       # is the A7105 RF chip present and responding?
 .\04-restore.ps1         # WRITES: restore the stock dump, then verify
 ```
 

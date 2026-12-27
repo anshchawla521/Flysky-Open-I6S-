@@ -130,6 +130,23 @@ compare the differing offsets rather than concluding the source changed:
 - **Use a positive control in any bus scan.** The EEPROM at 0x50 is a known-good
   device on I2C2. Without it, a silent reset mid-scan is indistinguishable from
   "no devices present" — which happened twice before the watchdog was frozen.
+- **A failed RF init is silent.** `A7105_Reset()` tests for the chip
+  (`PLL_II == 0x9E`) and returns the result, but `AFHDS2A_init()` discards it:
+  `A7105_Reset();` with no check. A dead or miswired A7105 therefore yields a
+  radio that looks entirely normal and simply never binds. `tools/10-rf-probe.ps1`
+  fills that gap from outside, reading back the ID that `A7105_Init()` wrote.
+- **SPI1 is only enabled when a model selects the internal module.**
+  `intmodule_pulses_driver.cpp` sets `SPI_CR1_SPE` and calls `AFHDS2A_init()`,
+  and that driver only runs when `g_model.moduleData[INTERNAL_MODULE].type ==
+  MODULE_TYPE_AFHDS2A_SPI`. A new model defaults to `MODULE_TYPE_NONE = 0`, so
+  on a freshly flashed radio `SPI1_CR1` reads 0 and the A7105 is untouched.
+  That is the expected state, not a fault -- set the internal module first, then
+  probe.
+- **In a PowerShell array literal, parenthesise concatenated elements.**
+  `@( 'a' + $x + 'b', ... )` does NOT produce one string: it fragments into
+  separate elements, so a generated Tcl config silently becomes garbage lines.
+  Write `( 'a' + $x + 'b' )`. This bit `10-rf-probe.ps1`; the earlier probe
+  scripts build their lines differently and are unaffected.
 - PowerShell: avoid single-letter helper function names. A built-in alias (`r`
   = `Invoke-History`, and others) silently wins over a same-named function.
 
