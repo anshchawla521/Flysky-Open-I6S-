@@ -391,39 +391,121 @@ settles it by toggling the MCU's internal pull and watching whether the pin
 follows.
 
 
-## The TX/RX pads are the ROM bootloader's UART (2026-12-27)
+## The TX/RX pads probe to pins 9-11, which makes them the trainer pins (2026-12-27)
 
-The pads silkscreened `TX`/`RX` exist so FlySky's own updater can reflash the
-stock firmware. That identifies them, because the STM32F072 has exactly one
-UART its mask-ROM bootloader will talk on.
+An earlier section of this file argued that the `TX`/`RX` pads had to be
+PA9/PA10, because those are the only UART the mask-ROM bootloader speaks on.
+**The reasoning was sound; the premise was not, and a measurement overrides
+it.** Following the `TX` pad with a continuity meter lands it on the chip edge
+that begins at the pin-1 dot, about the **ninth to eleventh pin along**.
 
-Per ST's **AN2606**, the STM32F071/F072 system bootloader offers USART1, USART2,
-I2C1 and **USB DFU**, with:
+From the STM32F072xB datasheet (DS9826 Rev 6 -- Figure 5, *LQFP100 package
+pinout*, and Table 14, *pin definitions*), those three pins are:
 
-| Bootloader interface | Pins |
+| LQFP100 pin | Name | This firmware |
+| --- | --- | --- |
+| 9 | `PC15-OSC32_OUT` | not configured |
+| 10 | **PF9** | `TRAINER_IN` |
+| 11 | **PF10** | `TRAINER_OUT`, also `EXTMODULE_TX` (TIM15_CH2, AF0) |
+
+Two of the three candidates are precisely the trainer pins, and the pads were
+traced to the trainer port independently of the pin count. Those are two
+unrelated observations agreeing, so:
+
+> **`TX` pad = PF10 (pin 11); `RX` pad = PF9 (pin 10).**
+
+### These pads are not a UART, and cannot be made into one
+
+Table 20, *Alternate functions available on port F*, gives the complete list of
+alternate functions these pins have:
+
+| Pin | Alternate functions -- the entire list |
 | --- | --- |
-| USART1 | **PA9 = TX, PA10 = RX** (8 bits, even parity, 1 stop) |
-| USB DFU | **PA11 = DM, PA12 = DP** |
+| PF9 | `TIM15_CH1` |
+| PF10 | `TIM15_CH2` |
 
-USART2 would be PA2/PA3, which on this board are **gimbal axes** on the ADC, so
-they cannot be the update pads. That leaves USART1. The `TX`/`RX` pads are
-therefore almost certainly **PA9 and PA10** — the same net as the `KEY1`/`KEY2`
-pads, the two rear buttons `SF`/`SE`, and this build's CRSF line.
+No USART. No I2C. No SPI. Port F on this part is nearly bare, and no remapping
+will conjure a serial peripheral onto it. **There is no free hardware UART on
+the trainer pads.**
 
-This supersedes the earlier guess in this file that `TX`/`RX` were PC10/PC11
-(the DFPlayer and gimbal pins). That remains possible for some other pad pair,
-but it cannot be the *firmware-update* pair, because the ROM bootloader does not
-speak on USART3 or USART4.
+That is the answer to the reasonable expectation that pads labelled `TX`/`RX`
+must be a spare serial port kept for firmware updates. They *are* used for
+updates, but the stock updater must **bit-bang** the line in software, or time
+its edges with TIM15, driven by a bootloader of FlySky's own sitting in
+application flash. That matches how FlySky updates the i6/i6X/i6S in general:
+over the trainer/DSC port with their proprietary tool, never through ST's
+bootloader.
 
-**Consequence: losing SWD is not fatal.** With `BOOT0` high at reset the ROM
-bootloader runs regardless of what is in flash, and accepts firmware on pads
-that are already broken out — a USB-TTL adapter plus `stm32flash` or
-STM32CubeProgrammer in UART mode. Verify `TX`/`RX` against PA9/PA10 with a meter
-first; note the bootloader's TX is the *radio's* TX, so it crosses to the
-adapter's RX.
+**And this build erased it.** The OpenI6X image is 125,688 bytes written from
+`0x08000000`, so whatever FlySky kept in low flash is gone. Restoring from
+`backup/` brings it back; until then that update path does not exist on this
+radio.
 
-AN2606 also warns that PA10, PA11 and PA12 must sit at a defined level, not
-float, during bootloader detection.
+### What the ROM bootloader actually offers
+
+Correcting this file a second time, from the datasheet rather than from
+recollection. DS9826 section 3.3, *Boot modes*, verbatim:
+
+> The boot loader is located in System Memory. It is used to reprogram the Flash
+> memory by using USART on pins PA14/PA15, or PA9/PA10 or I2C on pins PB6/PB7 or
+> through the USB DFU interface.
+
+The earlier claim here that the bootloader's second USART is PA2/PA3 was
+therefore **wrong** -- it is PA14/PA15. In full:
+
+| Bootloader interface | Pins | What they are on this board |
+| --- | --- | --- |
+| USART1 | PA9 / PA10 | the `KEY1`/`KEY2` pads -- rear buttons `SF`/`SE` |
+| USART2 | PA14 / PA15 | PA14 is SWCLK; PA15 is the touch panel reset |
+| I2C1 | PB6 / PB7 | **unclaimed by this firmware** |
+| USB DFU | PA11 / PA12 | the existing USB socket |
+
+### BOOT0 is a dedicated pin, number 94
+
+Worth recording, because the note further down this file says the `BOOT0` pad
+is "not yet located". On the 100-pin package `BOOT0` is **not** multiplexed
+with a GPIO -- it has a pin to itself, and its neighbours are interesting:
+
+| LQFP100 pin | Name |
+| --- | --- |
+| 92 | PB6 |
+| 93 | PB7 |
+| 94 | **BOOT0** |
+| 95 | PB8 |
+
+Pins 92, 93 and 94 are adjacent, on the edge opposite the pin-1 edge. All three
+matter together: PB6/PB7 are the only pins this firmware leaves unclaimed, and
+they are also the bootloader's I2C pins. A recovery harness tapping 92/93/94
+would need no firmware support whatsoever.
+
+Whether any of the three reaches a pad, via or test point is **not yet
+measured**.
+
+### A pin count is not evidence -- use `tools/13-pad-identify.ps1`
+
+The identification above rests on a count made through a magnifier across a
+0.5 mm pitch, and this board carries the chip with its marking rotated 180
+degrees, which makes a phrase like "the right-hand side" ambiguous. The full
+edge map, so the count can be repeated properly:
+
+| Edge, starting at the pin-1 dot | Pins | Contents in order |
+| --- | --- | --- |
+| first | 1-25 | PE2, PE3, PE4, PE5, PE6, VBAT, PC13, PC14, PC15, **PF9**, **PF10**, PF0, PF1, NRST, PC0, PC1, PC2, PC3, PF2, VSSA, VDDA, PF3, PA0, PA1, PA2 |
+| second | 26-50 | PA3, VSS, VDD, PA4, PA5, PA6, PA7, PC4, PC5, PB0, PB1, PB2, PE7-PE15, PB10, PB11, VSS, VDD |
+| third | 51-75 | PB12-PB15, PD8-PD15, PC6, PC7, PC8, PC9, PA8, PA9, PA10, PA11, PA12, PA13, PF6, VSS, VDDIO2 |
+| fourth | 76-100 | PA14, PA15, PC10, PC11, PC12, PD0-PD7, PB3, PB4, PB5, PB6, PB7, BOOT0, PB8, PB9, PE0, PE1, VSS, VDD |
+
+Numbering runs counter-clockwise viewed from the top, as Figure 5 shows.
+
+If the count was instead nine to eleven pins down the **third** edge, the answer
+would be PA8, PC9, PC8 -- with PA9 and PA10 two places away, eighth and seventh
+from that edge's high-numbered end. The trainer-port trace argues against that
+reading, but the photograph alone does not exclude it.
+
+`tools/13-pad-identify.ps1` settles the question without counting anything. It
+sets every candidate pin to input with its internal pull-up, then reports which
+one is dragged low when the pad is tied to ground through about 1k. Nothing is
+driven, so nothing can be fought. Run it before soldering to these pads.
 
 ### Why the software jump to DFU does not work as it stands
 
@@ -444,9 +526,10 @@ would not work.
 Three ways round it, cheapest last:
 
 1. **BOOT0 high at power-on.** Needs no firmware change at all. The IWDG is not
-   running yet at reset, so the bootloader is free to sit there. Requires a
-   `BOOT0` pad or pin to pull up — not yet located on this board; the `T2`/`T3`/
-   `T4`/`T6` test points are candidates worth metering.
+   running yet at reset, so the bootloader is free to sit there. `BOOT0` is
+   LQFP100 **pin 94**, a dedicated pin between PB7 (93) and PB8 (95); whether
+   it reaches a pad is still unmeasured, and the `T2`/`T3`/`T4`/`T6` test
+   points are candidates worth metering.
 2. **Option bytes.** The F072 has `nSWBOOT0`/`nBOOT0`: clearing `nSWBOOT0` takes
    BOOT0 from the option bit instead of the pin, so the chip can be made to boot
    into the ROM bootloader with no pin at all. Invasive — get it wrong and the

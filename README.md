@@ -185,8 +185,10 @@ normally keeps on the card is therefore gone:
   sound packs.
 - **No logging.** Flight logs, telemetry logs and debug traces have nowhere to go.
 - **No model images, no splash customisation beyond the compiled-in default.**
-- **No firmware update from a card** — flashing is ST-Link or the radio's own
-  USB/DFU bootloader entry.
+- **No firmware update over USB, and no bootloader at all.** Flashing is
+  ST-Link only. USB mass storage exposes the firmware read-only, nothing calls
+  `SystemBootloaderJump()`, and the 500 ms watchdog would reset the ROM
+  bootloader anyway. See `PINMAP.md` for the three routes out of this.
 
 ### Disabled in this build to fit
 
@@ -322,6 +324,12 @@ README. `PA9` runs to the `SF` rear button, so the reliable way to locate it is 
 continuity test from that button's own contacts back to a pad or connector pin.
 Solder there rather than to the MCU leg — the leg is a 0.5 mm pitch LQFP100 pin
 and there is no reason to risk it.
+
+**Not the pads silkscreened `TX` and `RX`.** They look like the obvious place
+for a serial receiver and they are the wrong one: they probe to **PF9/PF10**,
+the trainer port, which on an STM32F072 has no USART function at all — only
+`TIM15_CH1`/`TIM15_CH2`. They are FlySky's own bit-banged update line. `PINMAP.md`
+has the measurement and the datasheet tables.
 
 **Then, in the radio:** Model Setup → **External** module → type **CRSF**
 (`MODULE_TYPE_CROSSFIRE` sits under the external-module switch, not the
