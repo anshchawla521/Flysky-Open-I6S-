@@ -147,6 +147,11 @@ compare the differing offsets rather than concluding the source changed:
   separate elements, so a generated Tcl config silently becomes garbage lines.
   Write `( 'a' + $x + 'b' )`. This bit `10-rf-probe.ps1`; the earlier probe
   scripts build their lines differently and are unaffected.
+- **Cutting `MAX_TELEMETRY_SENSORS` is not free.** It is the obvious RAM lever
+  (32 sensors x ~40 B), but `tools/inav.cpp`'s `inavRun()` loops to that
+  constant to find its sensors by label. Reducing it to 12 would silently hide
+  any sensor past index 12 from the INAV Lite screen. Verify that screen after
+  touching it.
 - PowerShell: avoid single-letter helper function names. A built-in alias (`r`
   = `Invoke-History`, and others) silently wins over a same-named function.
 

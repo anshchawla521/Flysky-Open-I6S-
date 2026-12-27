@@ -193,20 +193,56 @@ normally keeps on the card is therefore gone:
 Worth stating plainly, because the names suggest otherwise: **Lua is disabled in
 this build and neither tool is a script.** Both are compiled-in C.
 
+**Both live in a `TOOLS` menu**, built by `menuRadioTools()` in
+`radio_tools.cpp`: open **Radio Settings** (hold the right strip on the main
+screen) and page across to **TOOLS**. The entries are literally "ExpressLRS" and
+"INAV Lite". **To leave either one, tap the left strip** (or swipe left, or touch
+with two fingers) — the normal Back gesture.
+
 - **ExpressLRS configuration** (`PCBI6X_ELRS`) is a native port of ExpressLRS's
-  `ELRSV2/V3.lua`, built into the firmware. Upstream puts it this way:
-  "Configurator built-in (no need for LUA)". It is reached from **Model Setup**,
-  at the module whose type is set to **CRSF** — the tool talks CRSF to the
-  module, so a CRSF module must be selected before the entry appears. Internally
-  it runs as a "cTool" (`globalData.cToolRunning`), not a script interpreter.
-  It is only useful with an actual ELRS module wired to the serial pins; see the
-  note about PF9/PF10 below, which is untested on this shell.
-- **iNav Lite** (`PCBI6X_INAV`) is a compile-time telemetry screen, described
-  upstream as the "INAV Lite radar screen". There is no menu toggle: it is in or
-  out at build time, and it is **in** here. Reach it like any telemetry view —
-  **hold the top or bottom strip on the main screen** and cycle the telemetry
-  screens. (Upstream's equivalent on the button-based i6X is "hold DOWN on the
-  main screen".)
+  `ELRSV2/V3.lua`. Upstream puts it this way: "Configurator built-in (no need for
+  LUA)". It runs as a "cTool" (`globalData.cToolRunning`), not a script
+  interpreter. It is only useful with an actual ELRS module wired to the serial
+  pins; see the note about PF9/PF10 below, which is untested on this shell.
+- **iNav Lite** (`PCBI6X_INAV`) is a compiled-in radar/telemetry screen. Besides
+  the Tools menu it also appears as a telemetry view when a telemetry screen's
+  type is set to **Script** (`TELEMETRY_SCREEN_TYPE_SCRIPT`), which is why it can
+  show up while cycling telemetry screens.
+
+### Will iNav Lite work with INAV 8?
+
+Most likely yes, and for a specific reason: **it matches sensors by label, not by
+sensor ID.** `inav.cpp` compares `sensor.label` against `ZSTR_ALT`, `ZSTR_GSPD`,
+`ZSTR_SATELLITES`, `ZSTR_HDG` and friends with `strstr()`, and the single
+ID-based test it ever had (`sensor.id == TEMP2_ID`) is commented out.
+
+INAV 8's documented breaking telemetry change is that **SmartPort sensor IDs for
+Modes and GNSS changed**, with the release notes warning that third-party widgets
+reading SmartPort telemetry may be affected. This screen reads **CRSF or
+AFHDS2A/iBus**, not SmartPort, and does not key off IDs — so that change should
+pass it by. No iBus telemetry changes are listed for INAV 8.
+
+Two conditions apply, and neither is about INAV's version:
+
+- **On AFHDS2A (the internal module and a FlySky receiver), INAV must be told to
+  send the right iBus set:** `set ibus_telemetry_type = 7` (or `8`) in the INAV
+  CLI. The file's own header says so. Without it the screen stays empty, which
+  looks like an incompatibility but is not one.
+- **Labels must still match.** If INAV renames a sensor, that one field blanks
+  out rather than the screen breaking. The author already handles INAV's
+  unnamed-sensor case for distance by matching the literal `"0420"`.
+
+Both `AFHDS2A` and `CROSSFIRE` are defined in this build, so **both telemetry
+branches are compiled** — the screen works with the internal module as well as
+with an external CRSF/ELRS one.
+
+This is reasoned from the implementation and INAV's release notes, **not from a
+flight test.**
+
+> **Trap for the planned RAM work:** `inavRun()` loops to
+> `MAX_TELEMETRY_SENSORS`. Cutting that constant from 32 to 12 to reclaim RAM
+> would stop the screen seeing any sensor that lands beyond index 12. Check this
+> screen after making that change.
 
 Because there is no SD card and no Lua, the usual route of dropping a `.lua`
 into `/SCRIPTS/TELEMETRY/` does not exist and never will on this radio. Anything
