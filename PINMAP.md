@@ -390,3 +390,73 @@ Firmware silence is not evidence a pin is free on the PCB. `tools/12-pin-probe.p
 settles it by toggling the MCU's internal pull and watching whether the pin
 follows.
 
+
+## The TX/RX pads are the ROM bootloader's UART (2026-12-27)
+
+The pads silkscreened `TX`/`RX` exist so FlySky's own updater can reflash the
+stock firmware. That identifies them, because the STM32F072 has exactly one
+UART its mask-ROM bootloader will talk on.
+
+Per ST's **AN2606**, the STM32F071/F072 system bootloader offers USART1, USART2,
+I2C1 and **USB DFU**, with:
+
+| Bootloader interface | Pins |
+| --- | --- |
+| USART1 | **PA9 = TX, PA10 = RX** (8 bits, even parity, 1 stop) |
+| USB DFU | **PA11 = DM, PA12 = DP** |
+
+USART2 would be PA2/PA3, which on this board are **gimbal axes** on the ADC, so
+they cannot be the update pads. That leaves USART1. The `TX`/`RX` pads are
+therefore almost certainly **PA9 and PA10** — the same net as the `KEY1`/`KEY2`
+pads, the two rear buttons `SF`/`SE`, and this build's CRSF line.
+
+This supersedes the earlier guess in this file that `TX`/`RX` were PC10/PC11
+(the DFPlayer and gimbal pins). That remains possible for some other pad pair,
+but it cannot be the *firmware-update* pair, because the ROM bootloader does not
+speak on USART3 or USART4.
+
+**Consequence: losing SWD is not fatal.** With `BOOT0` high at reset the ROM
+bootloader runs regardless of what is in flash, and accepts firmware on pads
+that are already broken out — a USB-TTL adapter plus `stm32flash` or
+STM32CubeProgrammer in UART mode. Verify `TX`/`RX` against PA9/PA10 with a meter
+first; note the bootloader's TX is the *radio's* TX, so it crosses to the
+adapter's RX.
+
+AN2606 also warns that PA10, PA11 and PA12 must sit at a defined level, not
+float, during bootloader detection.
+
+### Why the software jump to DFU does not work as it stands
+
+`targets/flysky/board.cpp` contains `SystemBootloaderJump()`, which remaps
+memory and jumps to `0x1FFFC800` — the ROM bootloader. **Nothing calls it**, and
+there is a good reason:
+
+    board.h:  #define WDG_DURATION  500 /*ms*/
+    opentx.cpp:1774:  WDG_ENABLE(WDG_DURATION);
+
+`WATCHDOG_DISABLED` is not defined in this build, so the **IWDG runs with a
+500 ms timeout**, and on STM32 the IWDG cannot be stopped by software once
+started. The ROM bootloader never reloads it, so a jump from a running radio
+would survive about half a second before the watchdog reset bounced it back
+into the application. A menu entry that simply calls `SystemBootloaderJump()`
+would not work.
+
+Three ways round it, cheapest last:
+
+1. **BOOT0 high at power-on.** Needs no firmware change at all. The IWDG is not
+   running yet at reset, so the bootloader is free to sit there. Requires a
+   `BOOT0` pad or pin to pull up — not yet located on this board; the `T2`/`T3`/
+   `T4`/`T6` test points are candidates worth metering.
+2. **Option bytes.** The F072 has `nSWBOOT0`/`nBOOT0`: clearing `nSWBOOT0` takes
+   BOOT0 from the option bit instead of the pin, so the chip can be made to boot
+   into the ROM bootloader with no pin at all. Invasive — get it wrong and the
+   radio never runs its firmware again until the option bytes are put back.
+3. **Jump early, before the watchdog starts.** The cleanest. Set a magic value
+   in a `.noinit` variable, soft-reset, and have early boot code — ahead of
+   `WDG_ENABLE` — see the flag, clear it, and jump. The IWDG is then never
+   started, so DFU over the existing USB socket runs indefinitely. Clearing the
+   flag *before* jumping means any mishap recovers on the next power cycle.
+
+Not implemented. Route 3 is the one worth building, and it would make the
+ST-Link unnecessary for every future update.
+
