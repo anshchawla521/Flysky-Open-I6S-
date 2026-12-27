@@ -137,12 +137,21 @@ already said: `I2C = I2C2`, `PB10`/`PB11`, `I2C_ADDRESS_EEPROM = 0xA0`
 | **Telemetry returning from the receiver** | **Confirmed** — `telemetryStreaming` 99 |
 | **USB joystick mode** | **Confirmed** — enumerates as a generic gamepad |
 
-Build size — **RAM, not flash, is the binding constraint**:
+Build size — **RAM, not flash, is the binding constraint**. Both released
+images, as of v1.0.1-v30:
 
-| | Used | Free |
+| | `openi6s-v30.bin` (CRSF on PA9) | `openi6s-v30-crsf-pb67.bin` |
 |---|---|---|
-| Flash | 122,488 / 131,072 (93%) | 8,584 B |
-| RAM | 15,364 / 16,384 (93%) | **1,020 B** |
+| Flash | 126,236 / 131,072 (96%) — 4,836 B free | 124,624 / 131,072 (95%) — 6,448 B free |
+| RAM | 15,476 / 16,384 (94%) — **908 B free** | 15,476 / 16,384 (94%) — **908 B free** |
+
+The PB67 image is 1,612 B smaller because full duplex drops the
+direction-switching and signal-inversion code. RAM is identical.
+
+The RAM figure already includes the 1 KiB main stack and both RTOS task stacks
+(`menusStack` 2,240 B, `mixerStack` 1,600 B), so the free bytes are genuinely
+spare rather than stack headroom — `STM32F072VB_FLASH.ld` spends
+`_Main_Stack_Size` inside a `._user_heap_stack ... >RAM` section.
 
 If you need RAM, the best single lever is `MAX_TELEMETRY_SENSORS` in
 `dataconstants.h`: 32 sensors at 40 bytes each. Cutting it to 12 frees roughly
@@ -169,9 +178,9 @@ If you need RAM, the best single lever is `MAX_TELEMETRY_SENSORS` in
 ## What does not work
 
 Nothing here is a bug report — these are deliberate consequences of a 128 KiB /
-16 KiB Cortex-M0 with no SD card. The build currently sits at **95% of flash and
-94% of RAM (916 bytes free)**, so the list is as much about what there is no room
-for as what is unsupported.
+16 KiB Cortex-M0 with no SD card. The build currently sits at **95–96% of flash
+and 94% of RAM (908 bytes free)**, so the list is as much about what there is no
+room for as what is unsupported.
 
 ### Absent because the hardware has no SD card
 
@@ -189,6 +198,13 @@ normally keeps on the card is therefore gone:
   ST-Link only. USB mass storage exposes the firmware read-only, nothing calls
   `SystemBootloaderJump()`, and the 500 ms watchdog would reset the ROM
   bootloader anyway. See `PINMAP.md` for the three routes out of this.
+- **No USB serial, and no ELRS passthrough flashing.** The CDC/VCP layer exists
+  upstream behind `-DUSB_SERIAL`, switched off here. Enabling it was measured at
+  **+2,652 B flash and +240 B RAM** — and it only yields a debug console, since
+  its receive path feeds `cliRxFifo` inside `#if defined(CLI)` and `CLI` is not
+  defined in this build. The passthrough routing on top does not exist. It would
+  fit, using about half the remaining flash; the full working is in
+  [`docs/USB-ELRS-PASSTHROUGH-EVALUATION.md`](docs/USB-ELRS-PASSTHROUGH-EVALUATION.md).
 
 ### Disabled in this build to fit
 
