@@ -95,6 +95,8 @@ cmake -G "Unix Makefiles" \
   -DDISABLE_COMPANION=YES \
   -DUSB_MSD=YES -DUSB_SERIAL=OFF \
   -DPCBI6X_ELRS=YES -DCRSF_PIN_SWD=OFF \
+  `# -DCRSF_PIN_PB67=YES  # CRSF on the TX/RX pads (PB6/PB7); keeps both rear` \
+  `#                      # buttons. Compiles and is UNTESTED on hardware.` \
   -DSBUS_TRAINER=NO -DFLIGHT_MODES=OFF \
   -DTIMERS=3 -DPPM_CENTER_ADJUSTABLE=ON \
   -DAUTOSOURCE=ON -DAUTOSWITCH=ON \

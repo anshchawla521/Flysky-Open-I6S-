@@ -478,8 +478,46 @@ The USART and both DMA channels are unchanged, because it is still USART1.
 `keys_driver.cpp` would no longer need its `if (pin == GPIO_Pin_9) pressed =
 false;` special case.
 
-**Not implemented, and not safe to implement blind.** Two things must be
-checked first:
+#### Implemented as `CRSF_PIN_PB67` (built, not yet tested on hardware)
+
+The option exists and compiles:
+
+    cmake ... -DCRSF_PIN_SWD=OFF -DCRSF_PIN_PB67=YES
+
+It implies `CRSF_FULLDUPLEX`, and CMake says so, because PB6 and PB7 are two
+separate pins and full duplex also suppresses the signal inversion the
+half-duplex path applies -- which a standard ELRS receiver does not want.
+Setting it while `CRSF_PIN_SWD` is still on (it defaults **ON** upstream)
+overrides `CRSF_PIN_SWD` with a message rather than silently losing to it in
+`hal.h`.
+
+What was verified after building:
+
+| Check | Result |
+| --- | --- |
+| Build | OK, **124,624 B flash (95%)**, RAM unchanged at 15,476 B |
+| vs the PA9 half-duplex build | **1,612 bytes smaller** -- full duplex drops the direction-switching and inversion code |
+| `-DCRSF_PIN_PB67`, `-DCRSF_FULLDUPLEX` in `flags.make` | both present; `-DCRSF_PIN_SWD` absent |
+| Preprocessed `telemetryPortInit` | GPIO base `0x48000400` = **GPIOB**; `GPIO_PinAFConfig` pin sources **6** and **7**, both **AF0** |
+| Inversion / half duplex | no `USART_InvPinCmd`, no `USART_CR3_HDSEL` |
+| Preprocessed `keys_driver` | **no `pressed = false`** anywhere -- both rear buttons stay live |
+| Default PA9 build after the change | still builds, 126,236 B, byte-identical size to before |
+| `RCC_AHB1_LIST` / `RCC_APB2_LIST` expansion | identical in both builds: AHBENR `0x007E0041`, APB2ENR `0x00075A01`, USART1 bit 14 set |
+
+The last row matters because `TELEMETRY_RCC_AHB1Periph` *is* consumed on this
+target, through `RCC_AHB1_LIST` in `boardInit()`. Moving it from GPIOA to GPIOB
+turns out not to change the mask at all: `ADC_RCC_AHB1Periph` already enables
+both ports unconditionally, and USART1's clock comes from
+`AUX_SERIAL_RCC_APB2Periph`, which is always in the APB2 list.
+
+One ordering trap worth knowing: `keys_driver.cpp` disables **both** rear
+buttons under plain `CRSF_FULLDUPLEX`, on the assumption that full duplex means
+PA9 + PA10. The `CRSF_PIN_PB67` test therefore has to come **first** in that
+`#if` chain, or enabling the option would silently kill `SE` and `SF` -- the
+exact thing it exists to prevent.
+
+**Still untested on hardware.** Two things must be checked before wiring a
+receiver:
 
 1. **Confirm the `RX` pad is pin 92.** One wrong pin here is a dead link that
    looks like a software fault.
@@ -488,6 +526,12 @@ checked first:
    while leaving the pin looking "free" on a DC continuity test.
    `tools/12-pin-probe.ps1` was written for exactly this and distinguishes a
    clean pin from a capacitive one; it has not been run yet.
+
+Wiring, once both are confirmed: because the pads are labelled from the cable's
+point of view, the receiver connects **label to label** -- its `TX` to the pad
+marked `TX` (PB7, the MCU's RX), its `RX` to the pad marked `RX` (PB6). That is
+the opposite of the usual crossover, and it is the direct consequence of the
+`TX` pad measuring to `USART1_RX`.
 
 ### What the ROM bootloader actually offers
 

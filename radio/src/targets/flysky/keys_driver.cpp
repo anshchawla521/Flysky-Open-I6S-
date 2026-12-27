@@ -203,7 +203,12 @@ uint32_t switchState(uint8_t index)
     // i6S rear buttons: SE = PA10, SF = PA9; "pressed" = level differs from the idle level sampled at boot
     uint16_t pin = (index < SW_SF0) ? GPIO_Pin_10 : GPIO_Pin_9;
     bool pressed = ((GPIOA->IDR ^ i6sRearIdle) & pin) != 0;
-#if defined(CRSF_FULLDUPLEX)
+#if defined(CRSF_PIN_PB67)
+    // ELRS on the TX/RX update pads (PB6/PB7): both rear buttons stay usable.
+    // This must be tested BEFORE CRSF_FULLDUPLEX, which the PB67 option implies
+    // and which would otherwise disable SE and SF on the assumption that full
+    // duplex means PA9 + PA10.
+#elif defined(CRSF_FULLDUPLEX)
     pressed = false; // both pads used by Crossfire/ELRS TX+RX
 #elif defined(CRSF_PIN_SWD)
     // ELRS on the SWD pad: rear buttons stay fully usable

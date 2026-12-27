@@ -51,6 +51,7 @@ option(EXTPWR_INVERT "Enable inverted pwr enable on PC13" OFF)
 option(CRSF_FULLDUPLEX "Enable CRSF full duplex mode with RX on PA15" OFF)
 option(I6S_LED_TEST "i6S: drive PB6 high (power button LEDs test)" OFF)
 option(CRSF_PIN_SWD "i6S: CRSF/ELRS on the SWD clock pad (PA14, USART2) instead of the key pad" ON)
+option(CRSF_PIN_PB67 "i6S V3.0: CRSF/ELRS on the TX/RX update pads (PB6/PB7, USART1 AF0), full duplex, no rear button lost" OFF)
 
 # since we reset all default CMAKE compiler flags for firmware builds, provide an alternate way for user to specify additional flags.
 set(FIRMWARE_C_FLAGS "" CACHE STRING "Additional flags for firmware target c compiler (note: all CMAKE_C_FLAGS[_*] are ignored for firmware/bootloader).")
@@ -334,6 +335,21 @@ endif()
 
 if(I6S_LED_TEST)
   add_definitions(-DI6S_LED_TEST)
+endif()
+if(CRSF_PIN_PB67)
+  # Must come first: CRSF_PIN_SWD defaults ON, and hal.h would otherwise pick it.
+  if(CRSF_PIN_SWD)
+    message(STATUS "CRSF_PIN_PB67 is set: overriding CRSF_PIN_SWD, which defaults ON")
+    set(CRSF_PIN_SWD OFF)
+  endif()
+  add_definitions(-DCRSF_PIN_PB67)
+  if(NOT CRSF_FULLDUPLEX)
+    # PB6 is USART1_TX and PB7 is USART1_RX: two pins, so full duplex is the
+    # whole point. It also suppresses the signal inversion the half-duplex path
+    # applies, which a standard ELRS receiver does not want.
+    message(STATUS "CRSF_PIN_PB67 implies CRSF_FULLDUPLEX")
+    add_definitions(-DCRSF_FULLDUPLEX)
+  endif()
 endif()
 if(CRSF_PIN_SWD)
   add_definitions(-DCRSF_PIN_SWD)

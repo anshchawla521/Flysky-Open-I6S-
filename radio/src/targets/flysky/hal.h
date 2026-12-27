@@ -308,9 +308,47 @@ void AFHDS2A_callback();
 // Telemetry / Crossfire-ELRS serial
 #if defined(PCBI6S)
 // i6S: single-wire half-duplex on USART1, wired to the KEY1/KEY2 pad (PA9 or PA10 with TX/RX swap)
+#if defined(CRSF_PIN_PB67)
+// V3.0 MEASURED: the pads silkscreened TX and RX are LQFP100 pins 93 and 92 --
+// PB7 and PB6 -- which are USART1_RX and USART1_TX at AF0 (DS9826 Rev 6,
+// Table 16). Same USART and same DMA channels as the PA9/PA10 wiring, but in
+// full duplex, on a labelled pad, and WITHOUT consuming a rear button.
+//
+// Note the pads are labelled from the point of view of the cable: the pad
+// marked TX is where the external device transmits, so it lands on the MCU's
+// RX. Wiring is therefore label-to-label, not crossed over.
+//
+// CRSF_FULLDUPLEX is implied by the CMake option -- see radio/src/CMakeLists.txt.
+// Pin 92 is inferred from adjacency and has NOT been confirmed with a meter.
+//
+// The RCC terms below feed RCC_AHB1_LIST, which boardInit() hands to
+// RCC_AHBPeriphClockCmd. Naming GPIOB here is correct but NOT load-bearing:
+// ADC_RCC_AHB1Periph already enables both GPIOA and GPIOB unconditionally, and
+// USART1's own clock comes from AUX_SERIAL_RCC_APB2Periph, which is always in
+// RCC_APB2_LIST. The expanded masks are identical with and without this option
+// (AHBENR 0x007E0041, APB2ENR 0x00075A01), so nothing is lost by moving the
+// term off port A.
+#define TELEMETRY_RCC_AHB1Periph        (RCC_AHBPeriph_GPIOB | RCC_AHBPeriph_DMA1)
+#define TELEMETRY_GPIO                  GPIOB
+#define TELEMETRY_RCC_APB1Periph        0
+#define TELEMETRY_TX_GPIO_PIN           GPIO_Pin_6   // PB6, pin 92, pad marked RX
+#define TELEMETRY_GPIO_PinSource_TX     GPIO_PinSource6
+#define TELEMETRY_RX_GPIO               GPIOB
+#define TELEMETRY_RX_GPIO_PIN           GPIO_Pin_7   // PB7, pin 93, pad marked TX
+#define TELEMETRY_GPIO_PinSource_RX     GPIO_PinSource7
+#define TELEMETRY_TX_GPIO_AF            GPIO_AF_0
+#define TELEMETRY_RX_GPIO_AF            GPIO_AF_0
+#define TELEMETRY_USART                 USART1
+#define TELEMETRY_DMA_Channel_TX        DMA1_Channel2
+#define TELEMETRY_DMA_TX_IRQn           DMA1_Channel2_3_IRQn
+#define TELEMETRY_DMA_TX_IRQHandler     DMA1_Channel2_3_IRQHandler
+#define TELEMETRY_DMA_TX_FLAG_TC        DMA1_IT_TC2
+#define TELEMETRY_DMA_Channel_RX        DMA1_Channel3
+#define TELEMETRY_USART_IRQHandler      USART1_IRQHandler
+#define TELEMETRY_USART_IRQn            USART1_IRQn
+#elif defined(CRSF_PIN_SWD)
 #define TELEMETRY_RCC_AHB1Periph        (RCC_AHBPeriph_GPIOA | RCC_AHBPeriph_DMA1)
 #define TELEMETRY_GPIO                  GPIOA
-#if defined(CRSF_PIN_SWD)
 // test variant: single-wire half-duplex on USART2 TX = PA14 (SWCLK pad), AF1
 #define TELEMETRY_RCC_APB1Periph        RCC_APB1Periph_USART2
 #define TELEMETRY_TX_GPIO_PIN           GPIO_Pin_14
@@ -329,6 +367,8 @@ void AFHDS2A_callback();
 #define TELEMETRY_USART_IRQHandler      USART2_IRQHandler
 #define TELEMETRY_USART_IRQn            USART2_IRQn
 #else
+#define TELEMETRY_RCC_AHB1Periph        (RCC_AHBPeriph_GPIOA | RCC_AHBPeriph_DMA1)
+#define TELEMETRY_GPIO                  GPIOA
 #define TELEMETRY_RCC_APB1Periph        0
 #if defined(CRSF_PIN_PA10)
 #define TELEMETRY_TX_GPIO_PIN           GPIO_Pin_10
