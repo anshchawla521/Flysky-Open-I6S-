@@ -127,6 +127,16 @@ compare the differing offsets rather than concluding the source changed:
   panel on PB8/PB9 in software. Before concluding that a peripheral's pins are
   free, probe the pins themselves: `tools/08-touch-locate.ps1` does exactly
   that, and settled it in one run.
+- **A silkscreen label tells you a pad's purpose, never its pin.** The `TX`/`RX`
+  pads were identified three times from sound reasoning and were wrong three
+  times: first PC10/PC11 (the only idle UART pins in `hal.h`), then PA9/PA10
+  (the only UART the ROM bootloader speaks on), then PF9/PF10 (the trainer
+  pins, which the pads were assumed to reach). They are PB6/PB7, established in
+  one step by counting pins against the datasheet pinout. When a question is
+  "which physical pin is this", no amount of reasoning about function settles
+  it — count it, or use `tools/13-pad-identify.ps1`, which pulls every
+  candidate high and reports which one the pad drags low.
+
 - **Use a positive control in any bus scan.** The EEPROM at 0x50 is a known-good
   device on I2C2. Without it, a silent reset mid-scan is indistinguishable from
   "no devices present" — which happened twice before the watchdog was frozen.
