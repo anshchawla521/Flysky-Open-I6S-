@@ -309,19 +309,27 @@ void AFHDS2A_callback();
 #if defined(PCBI6S)
 // i6S: single-wire half-duplex on USART1, wired to the KEY1/KEY2 pad (PA9 or PA10 with TX/RX swap)
 #if defined(CRSF_PIN_PB67)
-// V3.0 MEASURED: the pads silkscreened TX and RX are LQFP100 pins 93 and 92 --
-// PB7 and PB6 -- which are USART1_RX and USART1_TX at AF0 (DS9826 Rev 6,
-// Table 16). Same USART and same DMA channels as the PA9/PA10 wiring, but in
-// full duplex, on a labelled pad, and WITHOUT consuming a rear button.
+// V3.0: the pads silkscreened TX and RX are PB6 and PB7, which are USART1_TX
+// and USART1_RX at AF0 (DS9826 Rev 6, Table 16). Same USART and same DMA
+// channels as the PA9/PA10 wiring, but in full duplex, on a labelled pad, and
+// WITHOUT consuming a rear button.
 //
-// Note the pads are labelled from the point of view of the cable: the pad
-// marked TX is where the external device transmits, so it lands on the MCU's
-// RX. Wiring is therefore label-to-label, not crossed over.
+// WIRING IS CROSSED, the ordinary way:
+//     module TX -> pad RX  (PB7, this MCU's receive pin)
+//     module RX -> pad TX  (PB6, this MCU's transmit pin)
+// plus a common ground. The pads are named from the RADIO's point of view.
+//
+// CORRECTED 2026-12-28. This comment previously claimed the opposite -- that
+// the pads were named from the cable's point of view and wiring was
+// label-to-label -- on the strength of a hand pin-count that had the two pads
+// swapped. A scope showed the radio's own CRSF burst on the pad marked TX, and
+// crossing the wires brought a real ELRS link up (isELRS=1, major=3) after the
+// label-to-label wiring had produced zero bytes. The defines below did not
+// change: PB6 is USART1_TX either way, so no built image was ever affected.
 //
 // CRSF_FULLDUPLEX is implied by the CMake option -- see radio/src/CMakeLists.txt.
-// Both pads were counted on the package: TX = pin 93 = PB7, RX = pin 92 = PB6.
-// Neither is an inference. What is still unmeasured is whether the pads carry
-// a series resistor or ESD capacitance, which would matter at 420 kbaud.
+// A shunt ESD capacitance on the pads is still unmeasured by 12-pin-probe.ps1,
+// though a scope on PB6 shows clean square edges, so there is little there.
 //
 // The RCC terms below feed RCC_AHB1_LIST, which boardInit() hands to
 // RCC_AHBPeriphClockCmd. Naming GPIOB here is correct but NOT load-bearing:
@@ -333,10 +341,10 @@ void AFHDS2A_callback();
 #define TELEMETRY_RCC_AHB1Periph        (RCC_AHBPeriph_GPIOB | RCC_AHBPeriph_DMA1)
 #define TELEMETRY_GPIO                  GPIOB
 #define TELEMETRY_RCC_APB1Periph        0
-#define TELEMETRY_TX_GPIO_PIN           GPIO_Pin_6   // PB6, pin 92, pad marked RX
+#define TELEMETRY_TX_GPIO_PIN           GPIO_Pin_6   // PB6 = pad marked TX
 #define TELEMETRY_GPIO_PinSource_TX     GPIO_PinSource6
 #define TELEMETRY_RX_GPIO               GPIOB
-#define TELEMETRY_RX_GPIO_PIN           GPIO_Pin_7   // PB7, pin 93, pad marked TX
+#define TELEMETRY_RX_GPIO_PIN           GPIO_Pin_7   // PB7 = pad marked RX
 #define TELEMETRY_GPIO_PinSource_RX     GPIO_PinSource7
 #define TELEMETRY_TX_GPIO_AF            GPIO_AF_0
 #define TELEMETRY_RX_GPIO_AF            GPIO_AF_0

@@ -136,6 +136,29 @@ compare the differing offsets rather than concluding the source changed:
   "which physical pin is this", no amount of reasoning about function settles
   it — count it, or use `tools/13-pad-identify.ps1`, which pulls every
   candidate high and reports which one the pad drags low.
+- **The pin count was wrong too, and a plausible story hid it (2026-12-28).**
+  The count above put the `TX` pad on PB7 and the `RX` pad on PB6, and that was
+  *inverted*. What made it stick for a day was the explanation built on top:
+  "the pads must be labelled from the cable's point of view", which is a real
+  convention, fits the wrong data perfectly, and was written into `PINMAP.md`,
+  the README and `hal.h` as settled fact. **A measurement plus a satisfying
+  explanation feels like two pieces of evidence and is one.** This is the same
+  failure as the I2C2 touch inference, one layer up: there the peripheral state
+  was read correctly and interpreted wrongly; here the pad was counted wrongly
+  and the interpretation made it look right. The settling test was a stimulus,
+  not an argument — change `BRR` over SWD and watch which pad's bit width moves
+  on a scope, because only `USART1_TX` can respond to that. Pads are now: **`TX`
+  pad = PB6 = USART1_TX, `RX` pad = PB7 = USART1_RX, wiring CROSSED.**
+- **A backwards UART is silent, not noisy.** Output-to-output and
+  input-to-input gave zero received bytes *and* zero error flags — identical to
+  an unconnected wire. Resist reading "no `FE`" as "the wiring must be fine":
+  error flags only mean something once edges are arriving at all. Check
+  direction before chasing baud.
+- **ELRS 3.x auto-detects the handset baud.** Measured: with the radio forced
+  to 115,200 by writing `BRR` over SWD, the module stayed linked, and it
+  re-synchronised by itself when the radio returned to 400,000. The 420k
+  default is therefore not the obstacle the arithmetic suggests, and a module
+  reflash is the wrong first move for a dead CRSF link.
 
 - **Use a positive control in any bus scan.** The EEPROM at 0x50 is a known-good
   device on I2C2. Without it, a silent reset mid-scan is indistinguishable from
@@ -164,6 +187,27 @@ compare the differing offsets rather than concluding the source changed:
   touching it.
 - PowerShell: avoid single-letter helper function names. A built-in alias (`r`
   = `Invoke-History`, and others) silently wins over a same-named function.
+- **`\"` is not an escape in PowerShell.** Writing `"echo \"name [rdw $addr]\""`
+  to build a Tcl line emits the backslashes literally and Tcl mis-parses the
+  result. The escape is a backtick (`` `" ``). The safer habit for these
+  generated configs is a single-quoted format string with the quotes already
+  literal: `('echo "name [rdw {0}]"' -f $addr)`. Caught in
+  `14-usart-probe.ps1` before it ever ran.
+- **`{0:N0}` follows the machine's locale.** On an Indian-locale host 400000
+  renders as `4,00,000`, which reads as a different number in a diagnostic.
+  Format fixed-meaning numbers with
+  `$v.ToString('N0', [cultureinfo]::InvariantCulture)`.
+- **The USART error flags are cumulative here, which makes them useful.**
+  `telemetry_driver.cpp`'s USART interrupt handler services only `TC`, and
+  `OVRDIS` is not set in `CR3`, so nothing ever clears `FE`, `NF` or `ORE`.
+  A set `FE` bit is therefore durable evidence that at least one byte since
+  power-on failed to frame — the signature of a wrong baud rate — rather than a
+  transient to be re-sampled. `tools/14-usart-probe.ps1` leans on this.
+- **A baud mismatch looks like traffic, not silence.** Bytes still arrive and
+  the circular RX DMA pointer still advances; they are simply garbage. Deciding
+  "is the link alive" from pointer movement alone is therefore wrong. Pair it
+  with the error flags and with a search for a valid CRSF address byte
+  (`0xEA`/`0xEE`/`0xEC`) in the FIFO.
 
 ## Alternatives worth knowing about
 

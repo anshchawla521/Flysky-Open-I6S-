@@ -85,9 +85,19 @@ pads. Continuity from pad to pin reads 0 Ω, so there is no series resistor, but
 a shunt ESD capacitor reads open on a meter and would still ruin 420 kbaud
 signalling. If you try it, you are the first.
 
-Wiring, when you do: **label to label, not crossed.** The pads are named from
+Wiring, when you do: ~~**label to label, not crossed.** The pads are named from
 the point of view of the cable you plug in, so the receiver's `TX` goes to the
-pad marked `TX`.
+pad marked `TX`.~~
+
+> **CORRECTION, 2026-12-28 — the sentence above is wrong. Do not follow it.**
+> The pads are named from the **radio's** point of view, so the ordinary
+> crossover applies: **module `TX` → pad `RX`, module `RX` → pad `TX`**, plus a
+> common ground. Wired label-to-label the link is completely dead, and dead
+> silently — zero bytes received *and* zero framing errors, which looks like a
+> broken wire rather than a mistake. Corrected against a working ELRS 3.x link
+> (`isELRS = 1`, `major = 3`, 400,000 baud). The released binaries are
+> unaffected: this was only ever an error in prose, never in the build.
+> See `PINMAP.md` and the README for the full account.
 
 ---
 

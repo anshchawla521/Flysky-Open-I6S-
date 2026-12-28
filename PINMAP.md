@@ -289,7 +289,7 @@ separate question this document cannot answer.
 ### PB6 and PB7: an antiphase pair, purpose still unnamed
 
 > **Resolved later the same day.** PB6 and PB7 are the `TX`/`RX` firmware-update
-> pads -- see *"MEASURED: the TX pad is pin 93 = PB7"* below. The guess at a
+> pads -- see *"CORRECTED 2026-12-28: the TX pad is PB6"* below. The guess at a
 > two-colour indicator in this section was wrong; the section is kept because
 > the disassembly of what the stock firmware does with the pins still stands.
 
@@ -396,10 +396,16 @@ settles it by toggling the MCU's internal pull and watching whether the pin
 follows.
 
 
-## MEASURED: the TX pad is pin 93 = PB7 = USART1_RX (2026-12-27)
+## CORRECTED 2026-12-28: the TX pad is PB6 = USART1_TX. Wiring is CROSSED.
 
-Counted on the package by hand against a full pinout drawing. **The `TX` pad is
-LQFP100 pin 93, which is `PB7`.**
+> **This section's original conclusion was backwards and is corrected below.**
+> It claimed `TX` pad = PB7 and that wiring was label-to-label. A working ELRS
+> link on 2026-12-28 proved the opposite. Read the correction at the end of
+> this section before wiring anything.
+
+Counted on the package by hand against a full pinout drawing. The pins carrying
+these pads are `PB6` and `PB7` -- that part held up. **Which pad is which did
+not.**
 
 This file guessed these pads wrong three times before the count -- PC10/PC11,
 then PA9/PA10, then PF9/PF10 -- each time by reasoning from what *ought* to be
@@ -415,14 +421,43 @@ registers for port B*, verbatim:
 | PB6 | **USART1_TX** | I2C1_SCL | TIM16_CH1N | TSC_G5_IO3 | - |
 | PB7 | **USART1_RX** | I2C1_SDA | TIM17_CH1N | TSC_G5_IO4 | USART4_CTS |
 
-So the pad silkscreened `TX` lands on the MCU's **receive** pin. That is
-consistent, not contradictory: the pads are labelled from the point of view of
-the cable you plug in, so the programmer's TX goes to the radio's RX. It
-follows that:
+The original text here then claimed that the pad silkscreened `TX` lands on the
+MCU's **receive** pin, reasoning that the pads must be labelled from the point
+of view of the cable you plug in. **That was wrong**, and the reasoning was the
+same kind that had already failed three times above.
 
-> **`TX` pad = pin 93 = PB7 = USART1_RX**
-> **`RX` pad = pin 92 = PB6 = USART1_TX** -- counted on the package as well,
-> so both pads are measured rather than inferred.
+### What a working link actually showed (2026-12-28)
+
+Two independent measurements, both on hardware:
+
+1. **Scope.** With the radio transmitting CRSF, the burst appears on the pad
+   silkscreened **`TX`** -- a ~620 us frame every 4 ms, idle high at 3.3 V,
+   clean square edges. The pad marked `RX` sat flat. Only `USART1_TX` = PB6
+   generates that waveform.
+2. **A link that works.** Wiring module `TX` -> pad `TX` and module `RX` ->
+   pad `RX` gave *zero* bytes into the USART. **Crossing the two wires brought
+   the link straight up**: `14-usart-probe.ps1` then read `isELRS = 1`,
+   `major = 3`, `queryCompleted = 1`, with the circular RX DMA pointer running
+   and `0xEA` (`CSRF_ADDRESS_RADIO`) frames in the FIFO.
+
+So the pads are named from the **radio's own** point of view, like almost every
+other board:
+
+> **`TX` pad = PB6 = USART1_TX -- the radio TRANSMITS here**
+> **`RX` pad = PB7 = USART1_RX -- the radio RECEIVES here**
+>
+> **Wire it CROSSED, the ordinary way:**
+> module `TX` -> pad **`RX`**, module `RX` -> pad **`TX`**, plus common ground.
+
+By the datasheet ordering that puts the `TX` pad at pin 92 and the `RX` pad at
+pin 93, swapping the pin numbers claimed above. The pin *identities* (PB6 and
+PB7, USART1 at AF0) were right throughout; only which pad sits on which was
+inverted.
+
+**No firmware change follows from this.** `TELEMETRY_TX_GPIO_PIN = GPIO_Pin_6`
+in `hal.h` is correct and always was -- PB6 genuinely is `USART1_TX`. The error
+was confined to prose describing which silkscreen label that pin reaches, so
+every released binary is unaffected.
 
 ### This closes the "antiphase pair" question above
 
@@ -538,23 +573,36 @@ the mixer has run once. Straight after a reflash the radio sits in a startup
 state where it is still zero while `g_tmr10ms` is already advancing, which
 looks like a fault and is not one.
 
-**Still untested:** the CRSF link itself. Nothing has been wired to the pads,
-so the option is proven not to break anything, not proven to work. Before a
-receiver goes on:
+**CRSF LINK CONFIRMED WORKING 2026-12-28.** An ExpressLRS receiver flashed as a
+full-duplex internal TX module, wired to these pads, brought the link up:
+`14-usart-probe.ps1` read `isELRS = 1`, `major = 3`, `queryCompleted = 1`, with
+the RX DMA pointer advancing and `0xEA` frames in the FIFO, at 400,000 baud and
+with no framing errors.
 
-1. **Measure the pads.** Continuity from pad to pin reads **0 ohms**, so there
-   is no series resistor. That does not rule out a shunt ESD capacitor, which
-   reads open on a resistance range and would still ruin 420 kbaud.
-   `tools/12-pin-probe.ps1` detects it by how fast the pin follows an internal
-   pull-up; it has not been run yet.
-2. **Bind a receiver and check telemetry**, with the external module set to
-   CRSF.
+**Wire it CROSSED:** module `TX` -> pad **`RX`**, module `RX` -> pad **`TX`**,
+plus common ground. The pads are named from the radio's own point of view, so
+the ordinary crossover applies. An earlier version of this file said the exact
+opposite -- see the correction near *"the TX pad is PB6"* above, and do not
+trust any older copy of this paragraph.
 
-Wiring, once both are confirmed: because the pads are labelled from the cable's
-point of view, the receiver connects **label to label** -- its `TX` to the pad
-marked `TX` (PB7, the MCU's RX), its `RX` to the pad marked `RX` (PB6). That is
-the opposite of the usual crossover, and it is the direct consequence of the
-`TX` pad measuring to `USART1_RX`.
+The pad measurements that did hold up: continuity from pad to pin reads
+**0 ohms**, so there is no series resistor. A shunt ESD capacitor reads open on
+a resistance range and `tools/12-pin-probe.ps1` has still not been run -- but
+the scope capture of the radio's own output shows clean square edges with no
+visible rounding, so there is no significant capacitance on the `TX` pad at
+least.
+
+Two further notes from bringing it up:
+
+- **The module auto-detects the handset baud.** With the radio temporarily
+  forced to 115,200 by writing `BRR` over SWD, the link still worked, and it
+  recovered on its own when the radio was put back to 400,000. So the
+  420k-versus-400k worry recorded elsewhere is not the obstacle it looks like
+  on an ELRS 3.x module.
+- **A wrong-way link is silent, not noisy.** Output-to-output and
+  input-to-input produced zero bytes *and* zero framing errors. If you see
+  bytes arriving with `FE` set, that is a baud problem; if you see nothing at
+  all with clean flags, suspect the wiring direction first.
 
 ### What the ROM bootloader actually offers
 

@@ -12,6 +12,57 @@ Not affiliated with FlySky. Flash at your own risk.
 
 ---
 
+## How the pieces fit
+
+OpenTX was already portable and ExpressLRS was already standard. **Neither end
+of this system had to be touched.** The whole of this project is the layer
+between them — the code that tells a hardware-independent firmware where this
+particular board put its pins, and which features have to go to make the result
+fit in 128 KiB.
+
+    ┌─ NOT OURS ───────────────────────────────────────────────────┐
+    │ Core firmware   OpenTX 2.3, shared with EdgeTX, OpenI6X      │
+    │ Mixers, models, menus, telemetry, the ELRS screens.          │
+    │ Written against an abstract radio. Names no pins.            │
+    └──────────────────────────────────────────────────────────────┘
+                  │  needs to be told where the pins are
+    ┌─ OURS — ALL OF IT ───────────────────────────────────────────┐
+    │ Adaptation      hal.h pin map, touch / RF / USART drivers,   │
+    │                 trims to fit 128 KiB flash and 16 KiB RAM    │
+    │ The only layer that had to be written for this board.        │
+    ├─ GIVEN ──────────────────────────────────────────────────────┤
+    │ FS-i6S V3.0  ·  STM32F072VB  ·  pads TX/RX = PB6/PB7         │
+    └──────────────────────────────────────────────────────────────┘
+
+                 ════ CRSF · 400 kBd · full duplex ════
+                  a standard both sides already spoke
+
+    ┌─ NOT OURS ───────────────────────────────────────────────────┐
+    │ ExpressLRS 3.x  on an ESP32 or an ESP8285                    │
+    │ Module silicon and module firmware may both change.          │
+    │ What we say to it does not.                                  │
+    └──────────────────────────────────────────────────────────────┘
+
+Read it as a chain rather than a hierarchy. The top band is written against an
+abstract radio and never names a pin; it is the same code whether it ends up on
+an i6S or on a Taranis. The bottom band may be an ESP32 or an ESP8285, may be
+any vendor's receiver reflashed as a transmitter, and may replace its firmware
+wholesale between releases — and none of that reaches us, because CRSF sits in
+between and CRSF does not move.
+
+So the two ends were fixed before this repository existed, and everything that
+makes this a *port* lives in the single band in the middle: the pin map in
+[`PINMAP.md`](PINMAP.md), the drivers in `radio/src/targets/flysky/`, and the
+features listed under "Disabled in this build to fit". When something here is
+broken, that band is where it is broken — the question is almost never "is
+OpenTX wrong" or "is ExpressLRS wrong".
+
+"Ours" there means the port, not this repository alone: OpenI6X wrote most of
+that band, and this fork's share of it is the three items under
+[What this fork actually changes](#what-this-fork-actually-changes).
+
+---
+
 ## The two i6S boards
 
 | | Upstream OpenI6S | **This fork** |
@@ -356,18 +407,29 @@ buttons still work, confirmed on screen, by polling PA9/PA10 over SWD, and by
 reading the firmware's own `switchesPos` (`0x9249` — all six switches
 reporting, `SE0` and `SF0` included).
 
-**The CRSF link itself is still untested** — nothing has been wired to the
-pads, so the option is proven not to break anything, not proven to work. Pad to
-pin measures 0 Ω, so there is no series resistor, but a shunt ESD capacitor
-reads open on a meter and would still ruin 420 kbaud. `tools/12-pin-probe.ps1`
-detects that and has not been run.
+**The CRSF link is confirmed working on hardware (2026-12-28).** An ExpressLRS
+receiver flashed as a full-duplex internal TX module, wired **crossed** to these
+pads, brought it up: `tools/14-usart-probe.ps1` reads `isELRS = 1`, `major = 3`,
+`queryCompleted = 1` at 400,000 baud with no framing errors. Pad to pin measures
+0 Ω, so there is no series resistor, and a scope on the radio's own output shows
+clean square edges, so there is no meaningful ESD capacitance either —
+`tools/12-pin-probe.ps1` would still be the way to measure that properly, and
+has not been run.
 
 To test switches on this build, use the **main screen's Inputs page** — `SE` is
 the bottom-left box and `SF` the bottom-right. There is no keys diagnostics
 menu; `MENU_DIAG_ANAS_KEYS` is not defined in this configuration.
 
-Note the wiring is **label to label**, not crossed: the pads are named from the
-cable's point of view, so the receiver's `TX` goes to the pad marked `TX`.
+**Wire it CROSSED — module `TX` to the pad marked `RX`, module `RX` to the pad
+marked `TX`, plus a common ground.** The pads are named from the radio's own
+point of view, so the ordinary crossover applies.
+
+Earlier versions of this file and of `PINMAP.md` said the opposite
+("label to label"), on the strength of a hand pin-count that turned out to have
+the two pads swapped. Wiring it that way is output-to-output and
+input-to-input: the link is completely dead, and — the misleading part — it is
+dead *silently*, with no framing errors to hint at a problem. Corrected
+2026-12-28 against a working link.
 
 `PINMAP.md` has the measurement, the datasheet tables and everything that was
 verified about the build.
@@ -383,6 +445,24 @@ transmitter, where which pad carries CRSF differs by model. Check your module's
 input voltage before connecting it to anything; the board has a `+VBAT` pad, but
 whether that suits your module is yours to verify.
 
+#### Which module: the choice does not reach this firmware
+
+CRSF is the whole of the interface, so the module's microcontroller is invisible
+from this side — see **How the pieces fit** at the top of this file. ESP32 and
+ESP8285 are both first-class in current ExpressLRS: they build from the same
+unified TX sources (`src/targets/esp32-tx.ini` and `src/targets/esp8285-tx.ini`),
+speak the same CRSF, and bind to the same receivers. The ESP8285 gives up
+screens, I2C, thermal and fan control, a g-sensor and dual-radio support — none
+of which a receiver reflashed as a transmitter has to begin with.
+
+The one place the choice reaches back into this repository is diagnostics. An
+ESP8285 has a single usable UART, so CRSF shares the pins the boot ROM prints
+on. That burst arrives at 400 kBd as garbage and sets `FE`, which
+`telemetry_driver.cpp` never clears, so `tools/14-usart-probe.ps1` will report a
+framing error from the first power-up onwards. On an ESP8285 module, judge the
+link by the CRSF address byte and the DMA pointer instead — the error flags stop
+carrying information.
+
 #### Two alternatives, both needing a rebuild
 
 | Option | Pins | Cost |
@@ -394,6 +474,59 @@ whether that suits your module is yours to verify.
 `CRSF_PIN_SWD` looks attractive and is a trap on this board. `PA14` is **SWCLK**,
 the recovery path if a flash goes wrong, and `PA15` is the **touch panel reset**.
 This project keeps it `OFF` for exactly those reasons.
+
+#### The configurator opens but stays empty
+
+The ExpressLRS screen titled `External TX...` with no rows under it is not a
+crash. `lcd_title()` draws exactly that until a `DEVICE_INFO` frame has been
+parsed, so an empty screen means *the radio pinged and nothing answered*. The
+causes are quite different from each other, and `tools/14-usart-probe.ps1`
+separates them by reading USART1 out of the running firmware rather than
+guessing from the UI.
+
+Check these first, in order; all four are free:
+
+0. **Are the wires crossed?** Module `TX` → pad `RX`, module `RX` → pad `TX`.
+   This was the real fault the first time this screen came up empty here, and
+   it is listed first because a wrong-way link produces **no error flags at
+   all** — it looks exactly like a dead wire, not like a mistake.
+1. **Model Setup → EXTERNAL module → CRSF.** Not the internal one — that is the
+   A7105. `telemetry.cpp` only calls `telemetryPortInit()` under
+   `PROTOCOL_TELEMETRY_CROSSFIRE`, so until this is set the port is never
+   opened and PB6/PB7 never leave GPIO.
+2. **Signal ground.** If the module is powered from anywhere other than the
+   radio, the two need a common ground or the UART cannot work — while the
+   module's own LEDs carry on looking healthy.
+3. **Baud.** Radio Settings → Hardware → `MAX BAUD` should read `400k`.
+
+**The baud trap is worth stating on its own.** ExpressLRS targets commonly
+default the handset link to **420000**, and the flasher offers 400000 only as an
+option you have to select. `CROSSFIRE_BAUDRATES` in `telemetry/crossfire.h` has
+**no 420k entry** — the choices are 400k, 115k, 921k, 1.87M, 3.75M, 5.25M — so
+the radio cannot be set to meet a 420k module. That leaves a 5% mismatch, and
+this driver sets `USART_CR1_OVER8`, which halves oversampling to 8× and
+therefore *tightens* the tolerable clock error (roughly 2.5%) instead of
+relaxing it. 5% is outside spec, not borderline.
+
+The symptom of that mismatch is **not silence**. Bytes still arrive, the DMA
+write pointer still advances, and the FIFO still fills — with garbage that never
+contains a valid CRSF address byte. Nothing in `telemetry_driver.cpp` ever
+clears `FE`, `NF` or `ORE` (the USART interrupt handler services only `TC`, and
+`OVRDIS` is not set), so those flags accumulate from power-on and a set `FE` is
+durable evidence rather than a transient. That is what makes the probe
+conclusive: *bytes moving plus `FE` set* is a baud fault, while *pointer frozen
+and FIFO all zero* is a wiring fault.
+
+Fix it on the module side by reflashing it with the 400000 option selected.
+
+**In practice this mattered less than expected.** Measured here on 2026-12-28:
+with the radio's `BRR` forced to 115,200 over SWD, an ELRS 3.x module stayed
+linked, and it re-synchronised on its own when the radio went back to 400,000.
+So the module auto-detects the handset baud and the 420k default is not the
+blocker it appears to be. Keep the arithmetic above for the case where
+auto-detection is off or unsupported, but **check the wiring direction before
+reflashing anything over baud** — the symptom that actually looks like a baud
+problem here was a crossover problem.
 
 ### Will iNav Lite work with INAV 8?
 
@@ -544,6 +677,7 @@ python -I .\06-decode-probe.py ..\evidence\probe-v30-stock-peripherals.log
 .\11-link-check.ps1     # did the bind take, and is the link live?
 .\12-pin-probe.ps1      # is a pin actually free on the BOARD, and is it capacitive?
 .\13-pad-identify.ps1   # which MCU pin is this pad bonded to?
+.\14-usart-probe.ps1    # is the ELRS module answering, and at the right baud?
 .\04-restore.ps1         # WRITES: restore the stock dump, or any .bin, then verify
 ```
 
