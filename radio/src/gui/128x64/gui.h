@@ -260,6 +260,14 @@ void gvarWeightItem(coord_t x, coord_t y, MixData * md, LcdFlags attr, event_t e
     AUDIO_WARNING1(); \
   }
 
+// i6S: draw a pop-up's CANCEL / OK labels over the touch zones that actually
+// produce KEY_EXIT and KEY_ENTER. Defined in gui/common/stdlcd/widgets.cpp,
+// which carries the full explanation. Pass upstream's own hint-line y; the
+// helper clamps it away from the KEY_DOWN strip.
+#if defined(PCBI6S)
+void i6sDrawPopupHints(coord_t y, bool withOk);
+#endif
+
 #if defined(GVARS)
 #define displayGVar(x, y, v, min, max) GVAR_MENU_ITEM(x, y, v, min, max, 0, 0, 0)
 #else

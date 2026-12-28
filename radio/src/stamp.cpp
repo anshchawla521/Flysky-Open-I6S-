@@ -67,7 +67,7 @@
 #else
 #if defined(PCBI6S)
   #define I6_FW_NAME "OpenI6S"
-  #define I6_VERS_STR "2.3.0.3"        // OpenI6S release number: bump on each public build
+  #define I6_VERS_STR "2.3.0.4"        // OpenI6S release number: bump on each public build
 #else
   #define I6_FW_NAME "openi6x"
   #define I6_VERS_STR VERSION " (" GIT_STR ")"

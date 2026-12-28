@@ -217,3 +217,41 @@ void drawGVarName(coord_t x, coord_t y, int8_t idx, LcdFlags flags)
   getGVarString(s, idx);
   lcdDrawText(x, y, s, flags);
 }
+
+#if defined(PCBI6S)
+// ---------------------------------------------------------------------------
+// Pop-up buttons on a radio with no buttons.
+//
+// The i6S has no key matrix, so keys are screen zones (touch_driver.cpp): a tap
+// at col < 40 is KEY_EXIT, 40 <= col < 88 is KEY_ENTER, col >= 88 is KEY_RIGHT,
+// and all three only for rows 16..47 -- above is KEY_UP, below is KEY_DOWN.
+// A pop-up's hint line is therefore not a legend, it IS the target.
+//
+// Upstream draws STR_POPUPS_ENTER_EXIT, which on PCBI6X expands to
+// "[OK]" "\010" "[CANCEL]". That puts [OK] at x=12, inside the EXIT zone, and
+// [CANCEL] at x=60, inside the ENTER zone: exactly inverted. Measured on the
+// ELRS BLE Joystick pop-up 2026-12-28, where tapping [CANCEL] sent ENTER and
+// did nothing at all. On a POPUP_CONFIRMATION the same inversion is worse --
+// ENTER sets warningResult, so tapping [CANCEL] on DELETE MODEL deletes it.
+//
+// The order cannot be swapped in the translation: STR_EXIT is defined as
+// (STR_POPUPS_ENTER_EXIT + OFS_EXIT), a pointer into that same packed string,
+// so moving [CANCEL] to the front would move STR_EXIT with it.
+//
+// SMLSIZE is font_4x6 and getTextWidth adds 1 px per character, so "CANCEL" is
+// 30 px wide. Centred on 24 it spans x 9..39: the whole of the EXIT zone that
+// lies inside the message box frame, which starts at x=8. "OK" is 10 px and
+// centred on 63 sits well inside the ENTER zone.
+#define I6S_HINT_CANCEL_X  24
+#define I6S_HINT_OK_X      63
+#define I6S_HINT_MAX_Y     42   // font_4x6 is 6 px tall: 42+5 = 47, the last row
+
+void i6sDrawPopupHints(coord_t y, bool withOk)
+{
+  if (y > I6S_HINT_MAX_Y) y = I6S_HINT_MAX_Y;   // keep glyphs out of the KEY_DOWN strip
+  if (withOk) {
+    lcdDrawText(I6S_HINT_OK_X, y, "OK", SMLSIZE | CENTERED);
+  }
+  lcdDrawText(I6S_HINT_CANCEL_X, y, "CANCEL", SMLSIZE | CENTERED);
+}
+#endif

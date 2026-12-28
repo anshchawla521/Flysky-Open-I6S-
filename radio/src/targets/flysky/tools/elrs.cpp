@@ -946,7 +946,14 @@ static void runDevicePage(event_t event) {
 
 static uint8_t popupCompat(event_t event) {
   showMessageBox((char *)&paramData[ui.paramPopup->infoOffset]);
+#if defined(PCBI6S)
+  // See i6sDrawPopupHints() in gui/common/stdlcd/widgets.cpp. While a command is
+  // running runPopupPage acts only on RESULT_CANCEL, so an OK there would be a
+  // second dead button: offer it only where it does something.
+  i6sDrawPopupHints(WARNING_LINE_Y+4*FH+2, ui.paramPopup->status != STATUS_PROGRESS);
+#else
   lcdDrawText(WARNING_LINE_X, WARNING_LINE_Y+4*FH+2, STR_POPUPS_ENTER_EXIT);
+#endif
 
   if (event == EVT_VIRTUAL_EXIT) {
     return RESULT_CANCEL;

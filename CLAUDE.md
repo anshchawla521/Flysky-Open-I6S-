@@ -208,6 +208,28 @@ compare the differing offsets rather than concluding the source changed:
   "is the link alive" from pointer movement alone is therefore wrong. Pair it
   with the error flags and with a search for a valid CRSF address byte
   (`0xEA`/`0xEE`/`0xEC`) in the FIFO.
+- **On the i6S a drawn label IS the touch target, so where it sits is
+  behaviour, not decoration.** `touch_driver.cpp` maps fixed screen zones to
+  keys: `col < 40` is `KEY_EXIT`, `40..87` is `KEY_ENTER`, `col >= 88` is
+  `KEY_RIGHT`, and all three only for rows `16..47`. Upstream's
+  `STR_POPUPS_ENTER_EXIT` expands on PCBI6X to `"[OK]" "\010" "[CANCEL]"`,
+  landing `[OK]` at x=12 inside the EXIT zone and `[CANCEL]` at x=60 inside the
+  ENTER zone -- exactly inverted. On a radio with keys that string is a legend;
+  here it is the button. The order cannot be swapped in the translation because
+  `STR_EXIT` is `(STR_POPUPS_ENTER_EXIT + OFS_EXIT)`, a pointer into the same
+  packed string, so all three pop-ups now call `i6sDrawPopupHints()` in
+  `gui/common/stdlcd/widgets.cpp`. When porting any key-driven OpenTX screen,
+  treat every string that names a key as a control and check where it lands.
+- **A dead button and an inverted button look identical from one test.** The
+  report was only that Cancel did nothing. In fact `[OK]` was sending EXIT and
+  cancelling -- that looked like "OK works" because the pop-up closed, so *both*
+  buttons were wrong and only one was visibly wrong. Reading the other button
+  is what turned a cosmetic annoyance into the real finding: `popups.cpp` draws
+  the same string, and there ENTER sets `warningResult`, so a tap on `[CANCEL]`
+  over DELETE MODEL would have deleted the model. That last step is read from
+  the code and was never observed -- the fix landed before any model was risked
+  on it. When one button misbehaves, test the other before deciding the fault
+  is local.
 
 ## Alternatives worth knowing about
 

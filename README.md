@@ -624,17 +624,16 @@ way to back it up first.
 If you only want to flash, the
 [Releases](https://github.com/anshchawla521/Flysky-Open-I6S-/releases) page
 carries ready-built images, so you do not need a build environment. The latest
-is **v1.0.1-v30**, with two:
+is **v1.0.2-v30**, with two:
 
 | Image | Size | CRSF/ELRS pin | Rear buttons |
 | --- | --- | --- | --- |
-| **`openi6s-v30.bin`** — start here | 126,236 B | PA9, half duplex | `SF` is consumed |
-| `openi6s-v30-crsf-pb67.bin` | 124,624 B | PB6/PB7, full duplex | both keep working |
+| **`openi6s-v30.bin`** — start here | 126,272 B | PA9, half duplex | `SF` is consumed |
+| `openi6s-v30-crsf-pb67.bin` | 124,660 B | PB6/PB7, full duplex | both keep working |
 
-The second is the newer `CRSF_PIN_PB67` wiring. It has been flashed and the
-buttons verified, but **no receiver has been connected to those pads yet** — see
-`docs/RELEASE-NOTES-v1.0.1-v30.md`. Take the first unless you intend to help
-test the second.
+Take the first unless you want CRSF on the labelled `TX`/`RX` pads in full
+duplex, which is what the second does — wiring is under
+"[Wiring an ExpressLRS module](#wiring-an-expresslrs-module-which-pin)" below.
 
 Verify what you downloaded before flashing it:
 
@@ -737,6 +736,9 @@ anywhere on the screen.
 
 Screen layout for taps: top and bottom quarters are the Up and Down strips; the
 left third is Back; the right quarter is Right; the area in between is Enter.
+
+**Pop-up buttons sit on their own zones, so tap the word itself:** `CANCEL` on
+the left strip, `OK` in the centre.
 
 **Editing values:** tap the centre to edit, then Up/Down to change, then tap the
 centre again to confirm. **Editing names:** an on-screen keyboard appears.
