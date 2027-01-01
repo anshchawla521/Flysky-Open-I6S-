@@ -61,7 +61,19 @@
   #define RSSI_MAX      105
 #endif
 #define CLOCK_X       38
-#define CLOCK_Y       20
+#if defined(PCBI6S)
+  // i6s: 16, not 20. At 20 the session clock (x 38..63, 8 px tall) covered
+  // rows 24..27 of the RSSI gauge, which is x 34..48 / rows 24..31 -- it cut
+  // the tops off the three tallest bars. At 16 the clock occupies rows 16..23:
+  // clear of the gauge by one row, flush with the top edge of the battery
+  // widget (VBATT_Y = 16, rows 16..30), and exactly below the BIGSIZE model
+  // name (DBLSIZE = 16 px, rows 0..15).
+  // CLOCK_X needs no change: drawTimer LEFT is 2*FWNUM + FW + 2*FWNUM = 26 px
+  // wide, so the clock ends at x 63 and never reached PHASE_X (66).
+  #define CLOCK_Y     16
+#else
+  #define CLOCK_Y     20
+#endif
 
 
 void drawExternalAntennaAndRSSI()

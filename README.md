@@ -187,14 +187,16 @@ already said: `I2C = I2C2`, `PB10`/`PB11`, `I2C_ADDRESS_EEPROM = 0xA0`
 | **Binding to a receiver** | **Confirmed on hardware** — bind done, RSSI 99 |
 | **Telemetry returning from the receiver** | **Confirmed** — `telemetryStreaming` 99 |
 | **USB joystick mode** | **Confirmed** — enumerates as a generic gamepad |
+| **CRSF sensor discovery** | **Confirmed on hardware** — ELRS link stats and all sensors discover |
+| **Firmware update over USB DFU** | **Confirmed on hardware** — flashed with no ST-Link attached |
 
 Build size — **RAM, not flash, is the binding constraint**. Both released
-images, as of v1.0.1-v30:
+images, as of v1.0.3-v30:
 
 | | `openi6s-v30.bin` (CRSF on PA9) | `openi6s-v30-crsf-pb67.bin` |
 |---|---|---|
-| Flash | 126,236 / 131,072 (96%) — 4,836 B free | 124,624 / 131,072 (95%) — 6,448 B free |
-| RAM | 15,476 / 16,384 (94%) — **908 B free** | 15,476 / 16,384 (94%) — **908 B free** |
+| Flash | 126,276 / 131,072 (96%) — 4,796 B free | 124,664 / 131,072 (95%) — 6,408 B free |
+| RAM | 15,480 / 16,384 (94%) — **904 B free** | 15,480 / 16,384 (94%) — **904 B free** |
 
 The PB67 image is 1,612 B smaller because full duplex drops the
 direction-switching and signal-inversion code. RAM is identical.
@@ -205,8 +207,13 @@ spare rather than stack headroom — `STM32F072VB_FLASH.ld` spends
 `_Main_Stack_Size` inside a `._user_heap_stack ... >RAM` section.
 
 If you need RAM, the best single lever is `MAX_TELEMETRY_SENSORS` in
-`dataconstants.h`: 32 sensors at 40 bytes each. Cutting it to 12 frees roughly
-800 bytes — more than removing the entire internal RF stack would.
+`dataconstants.h`. Measured, on `PCBI6X` it is **40**, and each slot costs
+32 B in `telemetryItems` (1,280 B total) plus 14 B in `g_model.telemetrySensors`
+(560 B) — 1,840 B between them. Cutting it to 24 frees 736 B, more than
+removing the entire internal RF stack would. It is not free: the size of
+`ModelData` changes, so the `CHKSIZE(ModelData, 2921)` static assert has to be
+updated and saved models become invalid, and `inavRun()` loops to the same
+constant to find its sensors by label.
 
 ---
 
@@ -245,10 +252,10 @@ normally keeps on the card is therefore gone:
   sound packs.
 - **No logging.** Flight logs, telemetry logs and debug traces have nowhere to go.
 - **No model images, no splash customisation beyond the compiled-in default.**
-- **No firmware update over USB, and no bootloader at all.** Flashing is
-  ST-Link only. USB mass storage exposes the firmware read-only, nothing calls
-  `SystemBootloaderJump()`, and the 500 ms watchdog would reset the ROM
-  bootloader anyway. See `PINMAP.md` for the three routes out of this.
+- **No drag-and-drop firmware update.** USB mass storage exposes `FIRMWAR.BIN`
+  read-only: `fat12Write()` ignores writes to it, silently, so copying an image
+  onto the volume looks like it worked and changes nothing. Updating over USB
+  goes through DFU instead — see below.
 - **No USB serial, and no ELRS passthrough flashing.** The CDC/VCP layer exists
   upstream behind `-DUSB_SERIAL`, switched off here. Enabling it was measured at
   **+2,652 B flash and +240 B RAM** — and it only yields a debug console, since
@@ -617,19 +624,19 @@ way to back it up first.
 
 ---
 
-## Flashing with an ST-Link
+## Flashing
 
 ### Prebuilt images
 
 If you only want to flash, the
 [Releases](https://github.com/anshchawla521/Flysky-Open-I6S-/releases) page
 carries ready-built images, so you do not need a build environment. The latest
-is **v1.0.2-v30**, with two:
+is **v1.0.3-v30**, with two:
 
 | Image | Size | CRSF/ELRS pin | Rear buttons |
 | --- | --- | --- | --- |
-| **`openi6s-v30.bin`** — start here | 126,272 B | PA9, half duplex | `SF` is consumed |
-| `openi6s-v30-crsf-pb67.bin` | 124,660 B | PB6/PB7, full duplex | both keep working |
+| **`openi6s-v30.bin`** — start here | 126,276 B | PA9, half duplex | `SF` is consumed |
+| `openi6s-v30-crsf-pb67.bin` | 124,664 B | PB6/PB7, full duplex | both keep working |
 
 Take the first unless you want CRSF on the labelled `TX`/`RX` pads in full
 duplex, which is what the second does — wiring is under
@@ -641,10 +648,33 @@ Verify what you downloaded before flashing it:
 certutil -hashfile openi6s-v30.bin SHA256
 ```
 
-**Dump your own stock firmware first.** There is no bootloader on this radio and
-no way back without a backup and an ST-Link.
+**Dump your own stock firmware first.** If an update leaves the radio unable to
+reach its own USB pop-up, the only way back is a backup and an ST-Link.
 
-### Wiring
+### Over USB DFU — no ST-Link needed
+
+**Confirmed on hardware 2027-01-01.** Once this firmware is on the radio,
+updating it needs nothing but the USB cable:
+
+1. Plug the radio into the PC and switch it on. The USB pop-up appears.
+2. Choose **`Bootloader`**. The radio resets into the STM32F072's own ROM
+   bootloader and enumerates as `USB\VID_0483&PID_DF11` — "STM32  BOOTLOADER".
+3. Flash the `.bin` to **`0x08000000`** with STM32CubeProgrammer (USB target)
+   or `dfu-util`. Power-cycle when it finishes.
+
+The screen freezes and the LEDs go dark while it sits in the bootloader. That
+is correct, not a crash: the ROM bootloader drives neither, and the power latch
+is released, so the radio runs on USB bus power alone — **do not pull the cable
+mid-write.**
+
+How it works is in
+[`PINMAP.md`](PINMAP.md#jumping-to-dfu-built-and-confirmed-on-hardware-2027-01-01):
+the menu item leaves a magic word at the top of SRAM and soft-resets, and
+`Reset_Handler` jumps to `0x1FFFC800` before the 500 ms watchdog is ever
+started. Note that `SystemBootloaderJump()` in `board.cpp` is *not* this path
+and would not work on its own.
+
+### With an ST-Link: wiring
 
 The i6S exposes no test points for the MCU, so the ST-Link is soldered directly
 to the chip.

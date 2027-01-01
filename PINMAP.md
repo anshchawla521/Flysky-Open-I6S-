@@ -687,11 +687,35 @@ Both pads have since been counted -- 93 and 92 -- so the script is no longer
 needed to identify them. It is still worth a run to check neither pad is a
 shared net.
 
-### Why the software jump to DFU does not work as it stands
+### Jumping to DFU: BUILT, and confirmed on hardware 2027-01-01
 
-`targets/flysky/board.cpp` contains `SystemBootloaderJump()`, which remaps
-memory and jumps to `0x1FFFC800` — the ROM bootloader. **Nothing calls it**, and
-there is a good reason:
+**USB DFU flashing works on this radio. Plug in the cable, pick `Bootloader`
+from the USB pop-up, and the radio re-enters the chip's ROM bootloader; it
+enumerates on the PC as `USB\VID_0483&PID_DF11` ("STM32  BOOTLOADER") and
+STM32CubeProgrammer writes to `0x08000000` over USB with no ST-Link attached.
+Verified end to end: a build flashed this way came up running.**
+
+The screen freezes and the LEDs go dark while it sits there. That is correct —
+the ROM bootloader drives neither, and the power latch is released, so the
+radio is running on USB bus power alone. Do not pull the cable mid-write.
+
+How it is built, in two pieces:
+
+- `radio/src/main.cpp` — the `Bootloader` item in `onUSBConnectMenu()` writes
+  the magic `0xB007DF11` to the fixed address `0x20003FF0` (the top 16 bytes of
+  SRAM, just under the initial MSP at `0x20004000`) and calls
+  `NVIC_SystemReset()`.
+- `radio/src/targets/flysky/startup_stm32f072.s` — `Reset_Handler` tests that
+  word before anything else is initialised. On a match it **clears the flag
+  first**, enables the SYSCFG clock, sets `MEM_MODE` to system flash, loads SP
+  and PC from `0x1FFFC800`, and branches. Clearing before jumping means any
+  mishap recovers on the next power cycle.
+
+That is route 3 below, with a fixed SRAM address in place of a linker-placed
+`.noinit` variable. `SystemBootloaderJump()` in `board.cpp` is *not* the path
+that runs — it is still only reachable from the `BOOTLOADER_KEYS` trim
+combination in `boardInit()`, and a jump from a running radio still fails for
+the reason this section originally gave:
 
     board.h:  #define WDG_DURATION  500 /*ms*/
     opentx.cpp:1774:  WDG_ENABLE(WDG_DURATION);
@@ -720,6 +744,16 @@ Three ways round it, cheapest last:
    started, so DFU over the existing USB socket runs indefinitely. Clearing the
    flag *before* jumping means any mishap recovers on the next power cycle.
 
-Not implemented. Route 3 is the one worth building, and it would make the
-ST-Link unnecessary for every future update.
+**Route 3 is implemented and proven — see the top of this section.** Routes 1
+and 2 remain untried and are no longer needed; `BOOT0` (pin 94) has still never
+been traced to a pad, and the option bytes have not been touched.
+
+**Lesson, and it cost a wrong answer on 2027-01-01.** This section said "Not
+implemented" long after `main.cpp` and `startup_stm32f072.s` said otherwise. I
+read the prose, told the user USB flashing was impossible, and was corrected by
+the radio — which was already sitting in DFU. The repo's own rule is *measure
+before believing*, and the code is the measurement: a doc that describes what
+the firmware does is a claim about code, so check the code before repeating it.
+When a section proposes routes and says none is built, grep for the thing it
+proposes before trusting the verdict.
 

@@ -220,6 +220,19 @@ compare the differing offsets rather than concluding the source changed:
   packed string, so all three pop-ups now call `i6sDrawPopupHints()` in
   `gui/common/stdlcd/widgets.cpp`. When porting any key-driven OpenTX screen,
   treat every string that names a key as a control and check where it lands.
+- **A doc in this repo is a claim about the code, not evidence (2027-01-01).**
+  `PINMAP.md` carried a section ending "Not implemented. Route 3 is the one
+  worth building" about the jump to USB DFU. Route 3 *was* built — it is in
+  `main.cpp` and `startup_stm32f072.s`. Reading the prose and not the code led
+  to telling the user that flashing over USB was impossible while his radio was
+  already sitting in DFU, enumerated as `VID_0483&PID_DF11`. Same class of
+  error as the I2C2 inference and the pad count, with the repo's own notes as
+  the false witness this time. **Before repeating any "not implemented" or
+  "does not work" claim from a doc, grep for the thing it says is missing.**
+- **The build's `DATE:` string does not regenerate on an incremental `make`.**
+  `stamp.cpp` is only rebuilt by a fresh configure, so a relinked image carries
+  the previous build's timestamp and the VERSION screen lies about its age. The
+  binary is still current; for a release, configure from scratch.
 - **A dead button and an inverted button look identical from one test.** The
   report was only that Cancel did nothing. In fact `[OK]` was sending EXIT and
   cancelling -- that looked like "OK works" because the pop-up closed, so *both*
