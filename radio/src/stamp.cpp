@@ -67,7 +67,12 @@
 #else
 #if defined(PCBI6S)
   #define I6_FW_NAME "OpenI6S"
-  #define I6_VERS_STR "2.3.0.4"        // OpenI6S release number: bump on each public build
+  // OpenI6S release number. THIS is the only version the radio shows (Radio
+  // Settings -> VERSION); the vX.Y.Z-v30 git tag never reaches the firmware.
+  // BUMP IT BEFORE EVERY PUBLIC BUILD -- it was missed twice, so v1.0.0/v1.0.1
+  // both ship 2.3.0.3 and v1.0.2/v1.0.3 both ship 2.3.0.4, and published
+  // binaries cannot be corrected. See CLAUDE.md.
+  #define I6_VERS_STR "2.3.0.5"
 #else
   #define I6_FW_NAME "openi6x"
   #define I6_VERS_STR VERSION " (" GIT_STR ")"

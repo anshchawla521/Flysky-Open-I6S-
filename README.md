@@ -1,4 +1,4 @@
-# OpenI6S 2.3.0.4 — V3.0 / genuine STM32 variant
+# OpenI6S 2.3.0.5 — V3.0 / genuine STM32 variant
 
 OpenI6S is an OpenTX-based firmware for the **FlySky FS-i6S** touch-screen
 transmitter. It adds ELRS/CRSF support, glowing power-button LEDs, USB joystick
@@ -191,7 +191,7 @@ already said: `I2C = I2C2`, `PB10`/`PB11`, `I2C_ADDRESS_EEPROM = 0xA0`
 | **Firmware update over USB DFU** | **Confirmed on hardware** — flashed with no ST-Link attached |
 
 Build size — **RAM, not flash, is the binding constraint**. Both released
-images, as of v1.0.3-v30:
+images, as of v1.0.4-v30:
 
 | | `openi6s-v30.bin` (CRSF on PA9) | `openi6s-v30-crsf-pb67.bin` |
 |---|---|---|
@@ -360,7 +360,7 @@ with the other tools.
 Radio Settings → VERSION now records what this is derived from:
 
     FW   : OpenI6S
-    VERS : 2.3.0.4
+    VERS : 2.3.0.5
     BASE : OpenTX 2.3.0
     FORK : openi6x
     DATE : <build date and time>
@@ -631,7 +631,7 @@ way to back it up first.
 If you only want to flash, the
 [Releases](https://github.com/anshchawla521/Flysky-Open-I6S-/releases) page
 carries ready-built images, so you do not need a build environment. The latest
-is **v1.0.3-v30**, with two:
+is **v1.0.4-v30**, with two:
 
 | Image | Size | CRSF/ELRS pin | Rear buttons |
 | --- | --- | --- | --- |
