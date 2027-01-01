@@ -220,6 +220,15 @@ compare the differing offsets rather than concluding the source changed:
   packed string, so all three pop-ups now call `i6sDrawPopupHints()` in
   `gui/common/stdlcd/widgets.cpp`. When porting any key-driven OpenTX screen,
   treat every string that names a key as a control and check where it lands.
+- **Bump `I6_VERS_STR` in `radio/src/stamp.cpp` before every public build, and
+  put that number in the release title.** It is the only version the radio
+  itself shows (Radio Settings -> VERSION, the `VERS` line); the `vX.Y.Z-v30`
+  git tag never reaches the firmware. Missing the bump went unnoticed twice:
+  v1.0.0 and v1.0.1 both report `2.3.0.3`, and v1.0.2 and v1.0.3 both report
+  `2.3.0.4`, so two pairs of different firmwares are indistinguishable on the
+  radio. Published binaries cannot be corrected. Read the number out of the
+  image rather than trusting any doc:
+  `python -I -c "import re,sys;print(re.findall(rb'2\.3\.0[0-9.]*',open(sys.argv[1],'rb').read())[:4])" fw.bin`
 - **A doc in this repo is a claim about the code, not evidence (2027-01-01).**
   `PINMAP.md` carried a section ending "Not implemented. Route 3 is the one
   worth building" about the jump to USB DFU. Route 3 *was* built — it is in

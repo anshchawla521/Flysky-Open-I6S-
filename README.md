@@ -1,4 +1,4 @@
-# OpenI6S 2.3.0.3 — V3.0 / genuine STM32 variant
+# OpenI6S 2.3.0.4 — V3.0 / genuine STM32 variant
 
 OpenI6S is an OpenTX-based firmware for the **FlySky FS-i6S** touch-screen
 transmitter. It adds ELRS/CRSF support, glowing power-button LEDs, USB joystick
@@ -360,7 +360,7 @@ with the other tools.
 Radio Settings → VERSION now records what this is derived from:
 
     FW   : OpenI6S
-    VERS : 2.3.0.3
+    VERS : 2.3.0.4
     BASE : OpenTX 2.3.0
     FORK : openi6x
     DATE : <build date and time>
